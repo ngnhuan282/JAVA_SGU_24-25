@@ -2,10 +2,8 @@ package com.loopy.shoestore;
 
 import com.formdev.flatlaf.FlatLightLaf;
 import com.loopy.shoestore.config.AppConfig;
+import com.loopy.shoestore.config.AppContext;
 import com.loopy.shoestore.db.DatabaseManager;
-import com.loopy.shoestore.db.FlywayMigrator;
-import com.loopy.shoestore.db.TransactionManager;
-import org.flywaydb.core.api.output.MigrateResult;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -15,12 +13,10 @@ import javax.swing.JOptionPane;
 import javax.swing.SwingConstants;
 import javax.swing.SwingUtilities;
 import java.awt.Font;
-import java.sql.PreparedStatement;
-import java.sql.ResultSet;
 import java.util.Arrays;
 
 /**
- * Application entry point (Phase 0 Bootstrap: Config -> HikariCP -> Flyway -> Verification).
+ * Application entry point wiring AppContext (Manual DI) and launching UI.
  */
 public final class Main {
 
@@ -35,51 +31,44 @@ public final class Main {
 
         log.info("Starting {} v{}", config.getAppName(), config.getAppVersion());
 
-        DatabaseManager dbManager = null;
+        AppContext context = null;
         try {
-            dbManager = new DatabaseManager(config);
-            if (!dbManager.isHealthy()) {
-                throw new IllegalStateException("Cannot connect to MySQL database. Make sure Docker Compose is running: docker compose up -d");
-            }
+            context = new AppContext(config);
 
-            FlywayMigrator migrator = new FlywayMigrator(dbManager.getDataSource());
-            MigrateResult migration = migrator.migrate();
-            String schemaVersion = FlywayMigrator.resolveVersion(migration);
-
-            TransactionManager txManager = new TransactionManager(dbManager.getDataSource());
-            int variantCount = countRows(txManager, "product_variants");
-            int accountCount = countRows(txManager, "accounts");
-            int orderCount = countRows(txManager, "orders");
+            long variantCount = context.getJdbcHelper().queryForLong("SELECT COUNT(*) FROM product_variants");
+            long accountCount = context.getJdbcHelper().queryForLong("SELECT COUNT(*) FROM accounts");
+            long orderCount = context.getJdbcHelper().queryForLong("SELECT COUNT(*) FROM orders");
 
             log.info(
                     "Bootstrap OK | Schema v{} | product_variants={}, accounts={}, orders={}",
-                    schemaVersion, variantCount, accountCount, orderCount
+                    context.getSchemaVersion(), variantCount, accountCount, orderCount
             );
 
             if (verifyOnly) {
-                dbManager.close();
+                context.close();
                 DatabaseManager.shutdownDriverCleanupThread();
                 return;
             }
 
-            final DatabaseManager managedDb = dbManager;
+            final AppContext managedContext = context;
             Runtime.getRuntime().addShutdownHook(new Thread(() -> {
-                managedDb.close();
+                managedContext.close();
                 DatabaseManager.shutdownDriverCleanupThread();
-            }, "db-shutdown"));
+            }, "app-shutdown"));
 
+            final String schemaVersion = context.getSchemaVersion();
             SwingUtilities.invokeLater(() -> {
                 FlatLightLaf.setup();
-                JFrame frame = new JFrame(config.getAppName() + " — Phase 0 Ready");
+                JFrame frame = new JFrame(config.getAppName() + " — Phase 1 Ready");
                 frame.setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
-                frame.setSize(640, 320);
+                frame.setSize(660, 320);
                 frame.setLocationRelativeTo(null);
 
                 String html = String.format(
                         "<html><center><h2>%s v%s</h2>" +
-                                "<p>Docker MySQL + HikariCP + Flyway (v%s) kết nối thành công!</p>" +
-                                "<p>Dữ liệu mẫu sẵn sàng: %d biến thể giày | %d tài khoản | %d đơn hàng</p>" +
-                                "<p><i>Sẵn sàng chuyển sang Phase 1 (Domain, Repositories & Auth)</i></p></center></html>",
+                                "<p>AppContext + HikariCP + Flyway (v%s) kết nối thành công!</p>" +
+                                "<p>Dữ liệu sẵn sàng: %d biến thể giày | %d tài khoản | %d đơn hàng</p>" +
+                                "<p><i>Phase 1 (Domain, Repositories, Auth/RBAC &amp; Master Data) đã hoàn tất.</i></p></center></html>",
                         config.getAppName(), config.getAppVersion(),
                         schemaVersion, variantCount, accountCount, orderCount
                 );
@@ -90,9 +79,10 @@ public final class Main {
             });
         } catch (Exception ex) {
             log.error("Failed to bootstrap application", ex);
-            if (dbManager != null) {
-                dbManager.close();
+            if (context != null) {
+                context.close();
             }
+            DatabaseManager.shutdownDriverCleanupThread();
             if (verifyOnly) {
                 System.exit(1);
             } else {
@@ -100,7 +90,7 @@ public final class Main {
                     FlatLightLaf.setup();
                     JOptionPane.showMessageDialog(
                             null,
-                            "Không thể kết nối cơ sở dữ liệu MySQL.\nHãy chạy 'docker compose up -d' trước khi mở ứng dụng.\n\nChi tiết: " + ex.getMessage(),
+                            "Không thể khởi động ứng dụng.\nHãy chạy 'docker compose up -d' trước khi mở.\n\nChi tiết: " + ex.getMessage(),
                             "Lỗi khởi động",
                             JOptionPane.ERROR_MESSAGE
                     );
@@ -108,14 +98,5 @@ public final class Main {
                 });
             }
         }
-    }
-
-    private static int countRows(TransactionManager txManager, String tableName) {
-        return txManager.withConnection(conn -> {
-            try (PreparedStatement ps = conn.prepareStatement("SELECT COUNT(*) FROM " + tableName);
-                 ResultSet rs = ps.executeQuery()) {
-                return rs.next() ? rs.getInt(1) : 0;
-            }
-        });
     }
 }

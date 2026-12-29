@@ -1,0 +1,198 @@
+package com.loopy.shoestore.config;
+
+import com.loopy.shoestore.db.DatabaseManager;
+import com.loopy.shoestore.db.FlywayMigrator;
+import com.loopy.shoestore.db.TransactionManager;
+import com.loopy.shoestore.event.AppEventBus;
+import com.loopy.shoestore.repository.AccountRepository;
+import com.loopy.shoestore.repository.AuditLogRepository;
+import com.loopy.shoestore.repository.BrandRepository;
+import com.loopy.shoestore.repository.CategoryRepository;
+import com.loopy.shoestore.repository.CustomerRepository;
+import com.loopy.shoestore.repository.EmployeeRepository;
+import com.loopy.shoestore.repository.JdbcHelper;
+import com.loopy.shoestore.repository.ProductRepository;
+import com.loopy.shoestore.repository.ProductVariantRepository;
+import com.loopy.shoestore.repository.SupplierRepository;
+import com.loopy.shoestore.service.AuditService;
+import com.loopy.shoestore.service.AuthService;
+import com.loopy.shoestore.service.CatalogService;
+import com.loopy.shoestore.service.CustomerService;
+import com.loopy.shoestore.service.StaffService;
+import com.loopy.shoestore.service.SupplierService;
+import org.flywaydb.core.api.output.MigrateResult;
+
+/**
+ * Manual Dependency Injection Composition Root.
+ * Wires infrastructure, repositories, services, and shared session/event bus cleanly without a framework.
+ */
+public final class AppContext implements AutoCloseable {
+
+    private final AppConfig config;
+    private final DatabaseManager databaseManager;
+    private final TransactionManager transactionManager;
+    private final JdbcHelper jdbcHelper;
+    private final SessionContext sessionContext;
+    private final AppEventBus eventBus;
+    private final String schemaVersion;
+
+    // Repositories
+    private final BrandRepository brandRepository;
+    private final CategoryRepository categoryRepository;
+    private final ProductRepository productRepository;
+    private final ProductVariantRepository productVariantRepository;
+    private final EmployeeRepository employeeRepository;
+    private final AccountRepository accountRepository;
+    private final AuditLogRepository auditLogRepository;
+    private final CustomerRepository customerRepository;
+    private final SupplierRepository supplierRepository;
+
+    // Services
+    private final AuditService auditService;
+    private final AuthService authService;
+    private final CatalogService catalogService;
+    private final StaffService staffService;
+    private final CustomerService customerService;
+    private final SupplierService supplierService;
+
+    public AppContext(AppConfig config) {
+        this.config = config;
+        this.databaseManager = new DatabaseManager(config);
+        if (!this.databaseManager.isHealthy()) {
+            this.databaseManager.close();
+            throw new IllegalStateException(
+                    "Không thể kết nối cơ sở dữ liệu MySQL. Hãy chạy 'docker compose up -d' trước khi mở ứng dụng."
+            );
+        }
+
+        MigrateResult migration = new FlywayMigrator(databaseManager.getDataSource()).migrate();
+        this.schemaVersion = FlywayMigrator.resolveVersion(migration);
+
+        this.transactionManager = new TransactionManager(databaseManager.getDataSource());
+        this.jdbcHelper = new JdbcHelper(transactionManager);
+        this.sessionContext = new SessionContext();
+        this.eventBus = new AppEventBus();
+
+        // Wire Repositories
+        this.brandRepository = new BrandRepository(jdbcHelper);
+        this.categoryRepository = new CategoryRepository(jdbcHelper);
+        this.productRepository = new ProductRepository(jdbcHelper);
+        this.productVariantRepository = new ProductVariantRepository(jdbcHelper);
+        this.employeeRepository = new EmployeeRepository(jdbcHelper);
+        this.accountRepository = new AccountRepository(jdbcHelper);
+        this.auditLogRepository = new AuditLogRepository(jdbcHelper);
+        this.customerRepository = new CustomerRepository(jdbcHelper);
+        this.supplierRepository = new SupplierRepository(jdbcHelper);
+
+        // Wire Services
+        this.auditService = new AuditService(auditLogRepository, sessionContext);
+        this.authService = new AuthService(accountRepository, sessionContext, auditService, transactionManager);
+        this.catalogService = new CatalogService(
+                brandRepository, categoryRepository, productRepository, productVariantRepository,
+                transactionManager, sessionContext, auditService, eventBus
+        );
+        this.staffService = new StaffService(
+                employeeRepository, accountRepository, transactionManager, sessionContext, auditService, eventBus
+        );
+        this.customerService = new CustomerService(
+                customerRepository, transactionManager, sessionContext, auditService, eventBus
+        );
+        this.supplierService = new SupplierService(
+                supplierRepository, transactionManager, sessionContext, auditService
+        );
+    }
+
+    public AppConfig getConfig() {
+        return config;
+    }
+
+    public DatabaseManager getDatabaseManager() {
+        return databaseManager;
+    }
+
+    public TransactionManager getTransactionManager() {
+        return transactionManager;
+    }
+
+    public JdbcHelper getJdbcHelper() {
+        return jdbcHelper;
+    }
+
+    public SessionContext getSessionContext() {
+        return sessionContext;
+    }
+
+    public AppEventBus getEventBus() {
+        return eventBus;
+    }
+
+    public String getSchemaVersion() {
+        return schemaVersion;
+    }
+
+    public BrandRepository getBrandRepository() {
+        return brandRepository;
+    }
+
+    public CategoryRepository getCategoryRepository() {
+        return categoryRepository;
+    }
+
+    public ProductRepository getProductRepository() {
+        return productRepository;
+    }
+
+    public ProductVariantRepository getProductVariantRepository() {
+        return productVariantRepository;
+    }
+
+    public EmployeeRepository getEmployeeRepository() {
+        return employeeRepository;
+    }
+
+    public AccountRepository getAccountRepository() {
+        return accountRepository;
+    }
+
+    public AuditLogRepository getAuditLogRepository() {
+        return auditLogRepository;
+    }
+
+    public CustomerRepository getCustomerRepository() {
+        return customerRepository;
+    }
+
+    public SupplierRepository getSupplierRepository() {
+        return supplierRepository;
+    }
+
+    public AuditService getAuditService() {
+        return auditService;
+    }
+
+    public AuthService getAuthService() {
+        return authService;
+    }
+
+    public CatalogService getCatalogService() {
+        return catalogService;
+    }
+
+    public StaffService getStaffService() {
+        return staffService;
+    }
+
+    public CustomerService getCustomerService() {
+        return customerService;
+    }
+
+    public SupplierService getSupplierService() {
+        return supplierService;
+    }
+
+    @Override
+    public void close() {
+        sessionContext.clear();
+        databaseManager.close();
+    }
+}
