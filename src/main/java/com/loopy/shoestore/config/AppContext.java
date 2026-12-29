@@ -7,17 +7,26 @@ import com.loopy.shoestore.event.AppEventBus;
 import com.loopy.shoestore.repository.AccountRepository;
 import com.loopy.shoestore.repository.AuditLogRepository;
 import com.loopy.shoestore.repository.BrandRepository;
+import com.loopy.shoestore.repository.CashShiftRepository;
 import com.loopy.shoestore.repository.CategoryRepository;
 import com.loopy.shoestore.repository.CustomerRepository;
 import com.loopy.shoestore.repository.EmployeeRepository;
 import com.loopy.shoestore.repository.JdbcHelper;
+import com.loopy.shoestore.repository.OrderRepository;
 import com.loopy.shoestore.repository.ProductRepository;
 import com.loopy.shoestore.repository.ProductVariantRepository;
+import com.loopy.shoestore.repository.PromotionRepository;
+import com.loopy.shoestore.repository.PurchaseOrderRepository;
+import com.loopy.shoestore.repository.StockMovementRepository;
 import com.loopy.shoestore.repository.SupplierRepository;
 import com.loopy.shoestore.service.AuditService;
 import com.loopy.shoestore.service.AuthService;
 import com.loopy.shoestore.service.CatalogService;
 import com.loopy.shoestore.service.CustomerService;
+import com.loopy.shoestore.service.OrderService;
+import com.loopy.shoestore.service.PromotionService;
+import com.loopy.shoestore.service.PurchaseOrderService;
+import com.loopy.shoestore.service.ShiftService;
 import com.loopy.shoestore.service.StaffService;
 import com.loopy.shoestore.service.SupplierService;
 import org.flywaydb.core.api.output.MigrateResult;
@@ -46,6 +55,11 @@ public final class AppContext implements AutoCloseable {
     private final AuditLogRepository auditLogRepository;
     private final CustomerRepository customerRepository;
     private final SupplierRepository supplierRepository;
+    private final PromotionRepository promotionRepository;
+    private final CashShiftRepository cashShiftRepository;
+    private final OrderRepository orderRepository;
+    private final PurchaseOrderRepository purchaseOrderRepository;
+    private final StockMovementRepository stockMovementRepository;
 
     // Services
     private final AuditService auditService;
@@ -54,6 +68,10 @@ public final class AppContext implements AutoCloseable {
     private final StaffService staffService;
     private final CustomerService customerService;
     private final SupplierService supplierService;
+    private final PromotionService promotionService;
+    private final ShiftService shiftService;
+    private final OrderService orderService;
+    private final PurchaseOrderService purchaseOrderService;
 
     public AppContext(AppConfig config) {
         this.config = config;
@@ -83,6 +101,11 @@ public final class AppContext implements AutoCloseable {
         this.auditLogRepository = new AuditLogRepository(jdbcHelper);
         this.customerRepository = new CustomerRepository(jdbcHelper);
         this.supplierRepository = new SupplierRepository(jdbcHelper);
+        this.promotionRepository = new PromotionRepository(jdbcHelper);
+        this.cashShiftRepository = new CashShiftRepository(jdbcHelper);
+        this.orderRepository = new OrderRepository(jdbcHelper);
+        this.purchaseOrderRepository = new PurchaseOrderRepository(jdbcHelper);
+        this.stockMovementRepository = new StockMovementRepository(jdbcHelper);
 
         // Wire Services
         this.auditService = new AuditService(auditLogRepository, sessionContext);
@@ -99,6 +122,21 @@ public final class AppContext implements AutoCloseable {
         );
         this.supplierService = new SupplierService(
                 supplierRepository, transactionManager, sessionContext, auditService
+        );
+        this.promotionService = new PromotionService(
+                promotionRepository, transactionManager, sessionContext, auditService
+        );
+        this.shiftService = new ShiftService(
+                cashShiftRepository, transactionManager, sessionContext, auditService, eventBus
+        );
+        this.orderService = new OrderService(
+                orderRepository, productVariantRepository, customerRepository, cashShiftRepository,
+                promotionRepository, stockMovementRepository, promotionService,
+                transactionManager, sessionContext, auditService, eventBus
+        );
+        this.purchaseOrderService = new PurchaseOrderService(
+                purchaseOrderRepository, supplierRepository, productVariantRepository, stockMovementRepository,
+                transactionManager, sessionContext, auditService, eventBus
         );
     }
 
@@ -166,6 +204,26 @@ public final class AppContext implements AutoCloseable {
         return supplierRepository;
     }
 
+    public PromotionRepository getPromotionRepository() {
+        return promotionRepository;
+    }
+
+    public CashShiftRepository getCashShiftRepository() {
+        return cashShiftRepository;
+    }
+
+    public OrderRepository getOrderRepository() {
+        return orderRepository;
+    }
+
+    public PurchaseOrderRepository getPurchaseOrderRepository() {
+        return purchaseOrderRepository;
+    }
+
+    public StockMovementRepository getStockMovementRepository() {
+        return stockMovementRepository;
+    }
+
     public AuditService getAuditService() {
         return auditService;
     }
@@ -188,6 +246,22 @@ public final class AppContext implements AutoCloseable {
 
     public SupplierService getSupplierService() {
         return supplierService;
+    }
+
+    public PromotionService getPromotionService() {
+        return promotionService;
+    }
+
+    public ShiftService getShiftService() {
+        return shiftService;
+    }
+
+    public OrderService getOrderService() {
+        return orderService;
+    }
+
+    public PurchaseOrderService getPurchaseOrderService() {
+        return purchaseOrderService;
     }
 
     @Override

@@ -54,6 +54,14 @@ public class ProductVariantRepository {
         return jdbc.queryOne(BASE_SELECT + " WHERE v.id = ?", MAPPER, id);
     }
 
+    /**
+     * Acquires an InnoDB row-level exclusive lock on the variant row only (OF v)
+     * inside an active transaction to serialize stock mutations without locking parent catalog tables.
+     */
+    public Optional<ProductVariant> findByIdForUpdate(long id) {
+        return jdbc.queryOne(BASE_SELECT + " WHERE v.id = ? FOR UPDATE OF v", MAPPER, id);
+    }
+
     public Optional<ProductVariant> findBySku(String sku) {
         return jdbc.queryOne(BASE_SELECT + " WHERE LOWER(v.sku) = LOWER(?)", MAPPER, sku);
     }
