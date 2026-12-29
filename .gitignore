@@ -1,2 +1,33 @@
-/bin/
-/.metadata/
+# Maven build output
+target/
+pom.xml.tag
+pom.xml.releaseBackup
+pom.xml.versionsBackup
+pom.xml.next
+release.properties
+
+# Local environment secrets (never commit!)
+.env
+.env.local
+.env.*.local
+
+# Logs & runtime exports
+logs/
+*.log
+
+# Compiled Java classes & stray JARs (keep Maven Wrapper if present)
+*.class
+*.jar
+!.mvn/wrapper/maven-wrapper.jar
+
+# IDE & OS files
+.idea/
+*.iml
+.vscode/
+.classpath
+.project
+.settings/
+.metadata/
+bin/
+.DS_Store
+Thumbs.db
