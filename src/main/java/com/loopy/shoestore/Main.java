@@ -1,22 +1,19 @@
 package com.loopy.shoestore;
 
-import com.formdev.flatlaf.FlatLightLaf;
 import com.loopy.shoestore.config.AppConfig;
 import com.loopy.shoestore.config.AppContext;
 import com.loopy.shoestore.db.DatabaseManager;
+import com.loopy.shoestore.ui.login.LoginFrame;
+import com.loopy.shoestore.ui.theme.ThemeManager;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import javax.swing.JFrame;
-import javax.swing.JLabel;
 import javax.swing.JOptionPane;
-import javax.swing.SwingConstants;
 import javax.swing.SwingUtilities;
-import java.awt.Font;
 import java.util.Arrays;
 
 /**
- * Application entry point wiring AppContext (Manual DI) and launching UI.
+ * Application entry point wiring AppContext (Manual DI), FlatLaf theme, and launching LoginFrame.
  */
 public final class Main {
 
@@ -56,26 +53,10 @@ public final class Main {
                 DatabaseManager.shutdownDriverCleanupThread();
             }, "app-shutdown"));
 
-            final String schemaVersion = context.getSchemaVersion();
             SwingUtilities.invokeLater(() -> {
-                FlatLightLaf.setup();
-                JFrame frame = new JFrame(config.getAppName() + " — Phase 1 Ready");
-                frame.setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
-                frame.setSize(660, 320);
-                frame.setLocationRelativeTo(null);
-
-                String html = String.format(
-                        "<html><center><h2>%s v%s</h2>" +
-                                "<p>AppContext + HikariCP + Flyway (v%s) kết nối thành công!</p>" +
-                                "<p>Dữ liệu sẵn sàng: %d biến thể giày | %d tài khoản | %d đơn hàng</p>" +
-                                "<p><i>Phase 1 (Domain, Repositories, Auth/RBAC &amp; Master Data) đã hoàn tất.</i></p></center></html>",
-                        config.getAppName(), config.getAppVersion(),
-                        schemaVersion, variantCount, accountCount, orderCount
-                );
-                JLabel label = new JLabel(html, SwingConstants.CENTER);
-                label.setFont(new Font("Segoe UI", Font.PLAIN, 14));
-                frame.add(label);
-                frame.setVisible(true);
+                ThemeManager.initLight();
+                LoginFrame loginFrame = new LoginFrame(managedContext);
+                loginFrame.setVisible(true);
             });
         } catch (Exception ex) {
             log.error("Failed to bootstrap application", ex);
@@ -87,7 +68,7 @@ public final class Main {
                 System.exit(1);
             } else {
                 SwingUtilities.invokeLater(() -> {
-                    FlatLightLaf.setup();
+                    ThemeManager.initLight();
                     JOptionPane.showMessageDialog(
                             null,
                             "Không thể khởi động ứng dụng.\nHãy chạy 'docker compose up -d' trước khi mở.\n\nChi tiết: " + ex.getMessage(),

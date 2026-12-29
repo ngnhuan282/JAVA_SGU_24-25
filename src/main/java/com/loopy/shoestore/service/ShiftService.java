@@ -152,7 +152,7 @@ public class ShiftService {
     public PageResult<CashShift> searchShifts(Long employeeId, ShiftStatus status,
                                               LocalDateTime from, LocalDateTime to, int page, int size) {
         AuthenticatedUser actor = sessionContext.requireRole(Role.ADMIN, Role.SALES_STAFF);
-        Long effectiveEmployeeId = actor.role() == Role.ADMIN ? employeeId : actor.employeeId();
+        Long effectiveEmployeeId = actor.role() == Role.ADMIN ? employeeId : Long.valueOf(actor.employeeId());
         return shiftRepository.search(effectiveEmployeeId, status, from, to, page, size);
     }
 

@@ -4,6 +4,10 @@ import com.loopy.shoestore.db.DatabaseManager;
 import com.loopy.shoestore.db.FlywayMigrator;
 import com.loopy.shoestore.db.TransactionManager;
 import com.loopy.shoestore.event.AppEventBus;
+import com.loopy.shoestore.report.BarcodeLabelService;
+import com.loopy.shoestore.report.ExcelService;
+import com.loopy.shoestore.report.PdfReportService;
+import com.loopy.shoestore.report.VietQrGenerator;
 import com.loopy.shoestore.repository.AccountRepository;
 import com.loopy.shoestore.repository.AuditLogRepository;
 import com.loopy.shoestore.repository.BrandRepository;
@@ -17,6 +21,7 @@ import com.loopy.shoestore.repository.ProductRepository;
 import com.loopy.shoestore.repository.ProductVariantRepository;
 import com.loopy.shoestore.repository.PromotionRepository;
 import com.loopy.shoestore.repository.PurchaseOrderRepository;
+import com.loopy.shoestore.repository.ReportRepository;
 import com.loopy.shoestore.repository.StockMovementRepository;
 import com.loopy.shoestore.repository.SupplierRepository;
 import com.loopy.shoestore.service.AuditService;
@@ -26,6 +31,7 @@ import com.loopy.shoestore.service.CustomerService;
 import com.loopy.shoestore.service.OrderService;
 import com.loopy.shoestore.service.PromotionService;
 import com.loopy.shoestore.service.PurchaseOrderService;
+import com.loopy.shoestore.service.ReportService;
 import com.loopy.shoestore.service.ShiftService;
 import com.loopy.shoestore.service.StaffService;
 import com.loopy.shoestore.service.SupplierService;
@@ -33,7 +39,7 @@ import org.flywaydb.core.api.output.MigrateResult;
 
 /**
  * Manual Dependency Injection Composition Root.
- * Wires infrastructure, repositories, services, and shared session/event bus cleanly without a framework.
+ * Wires infrastructure, repositories, services, reporting exporters, and event bus cleanly without a framework.
  */
 public final class AppContext implements AutoCloseable {
 
@@ -60,6 +66,7 @@ public final class AppContext implements AutoCloseable {
     private final OrderRepository orderRepository;
     private final PurchaseOrderRepository purchaseOrderRepository;
     private final StockMovementRepository stockMovementRepository;
+    private final ReportRepository reportRepository;
 
     // Services
     private final AuditService auditService;
@@ -72,6 +79,13 @@ public final class AppContext implements AutoCloseable {
     private final ShiftService shiftService;
     private final OrderService orderService;
     private final PurchaseOrderService purchaseOrderService;
+    private final ReportService reportService;
+
+    // Reporting & Export
+    private final VietQrGenerator vietQrGenerator;
+    private final BarcodeLabelService barcodeLabelService;
+    private final PdfReportService pdfReportService;
+    private final ExcelService excelService;
 
     public AppContext(AppConfig config) {
         this.config = config;
@@ -91,7 +105,7 @@ public final class AppContext implements AutoCloseable {
         this.sessionContext = new SessionContext();
         this.eventBus = new AppEventBus();
 
-        // Wire Repositories
+        // Repositories
         this.brandRepository = new BrandRepository(jdbcHelper);
         this.categoryRepository = new CategoryRepository(jdbcHelper);
         this.productRepository = new ProductRepository(jdbcHelper);
@@ -106,8 +120,9 @@ public final class AppContext implements AutoCloseable {
         this.orderRepository = new OrderRepository(jdbcHelper);
         this.purchaseOrderRepository = new PurchaseOrderRepository(jdbcHelper);
         this.stockMovementRepository = new StockMovementRepository(jdbcHelper);
+        this.reportRepository = new ReportRepository(jdbcHelper);
 
-        // Wire Services
+        // Services
         this.auditService = new AuditService(auditLogRepository, sessionContext);
         this.authService = new AuthService(accountRepository, sessionContext, auditService, transactionManager);
         this.catalogService = new CatalogService(
@@ -138,131 +153,55 @@ public final class AppContext implements AutoCloseable {
                 purchaseOrderRepository, supplierRepository, productVariantRepository, stockMovementRepository,
                 transactionManager, sessionContext, auditService, eventBus
         );
+        this.reportService = new ReportService(reportRepository, sessionContext);
+
+        // Reporting & Export
+        this.vietQrGenerator = new VietQrGenerator(config);
+        this.barcodeLabelService = new BarcodeLabelService();
+        this.pdfReportService = new PdfReportService(vietQrGenerator);
+        this.excelService = new ExcelService();
     }
 
-    public AppConfig getConfig() {
-        return config;
-    }
+    public AppConfig getConfig() { return config; }
+    public DatabaseManager getDatabaseManager() { return databaseManager; }
+    public TransactionManager getTransactionManager() { return transactionManager; }
+    public JdbcHelper getJdbcHelper() { return jdbcHelper; }
+    public SessionContext getSessionContext() { return sessionContext; }
+    public AppEventBus getEventBus() { return eventBus; }
+    public String getSchemaVersion() { return schemaVersion; }
 
-    public DatabaseManager getDatabaseManager() {
-        return databaseManager;
-    }
+    public BrandRepository getBrandRepository() { return brandRepository; }
+    public CategoryRepository getCategoryRepository() { return categoryRepository; }
+    public ProductRepository getProductRepository() { return productRepository; }
+    public ProductVariantRepository getProductVariantRepository() { return productVariantRepository; }
+    public EmployeeRepository getEmployeeRepository() { return employeeRepository; }
+    public AccountRepository getAccountRepository() { return accountRepository; }
+    public AuditLogRepository getAuditLogRepository() { return auditLogRepository; }
+    public CustomerRepository getCustomerRepository() { return customerRepository; }
+    public SupplierRepository getSupplierRepository() { return supplierRepository; }
+    public PromotionRepository getPromotionRepository() { return promotionRepository; }
+    public CashShiftRepository getCashShiftRepository() { return cashShiftRepository; }
+    public OrderRepository getOrderRepository() { return orderRepository; }
+    public PurchaseOrderRepository getPurchaseOrderRepository() { return purchaseOrderRepository; }
+    public StockMovementRepository getStockMovementRepository() { return stockMovementRepository; }
+    public ReportRepository getReportRepository() { return reportRepository; }
 
-    public TransactionManager getTransactionManager() {
-        return transactionManager;
-    }
+    public AuditService getAuditService() { return auditService; }
+    public AuthService getAuthService() { return authService; }
+    public CatalogService getCatalogService() { return catalogService; }
+    public StaffService getStaffService() { return staffService; }
+    public CustomerService getCustomerService() { return customerService; }
+    public SupplierService getSupplierService() { return supplierService; }
+    public PromotionService getPromotionService() { return promotionService; }
+    public ShiftService getShiftService() { return shiftService; }
+    public OrderService getOrderService() { return orderService; }
+    public PurchaseOrderService getPurchaseOrderService() { return purchaseOrderService; }
+    public ReportService getReportService() { return reportService; }
 
-    public JdbcHelper getJdbcHelper() {
-        return jdbcHelper;
-    }
-
-    public SessionContext getSessionContext() {
-        return sessionContext;
-    }
-
-    public AppEventBus getEventBus() {
-        return eventBus;
-    }
-
-    public String getSchemaVersion() {
-        return schemaVersion;
-    }
-
-    public BrandRepository getBrandRepository() {
-        return brandRepository;
-    }
-
-    public CategoryRepository getCategoryRepository() {
-        return categoryRepository;
-    }
-
-    public ProductRepository getProductRepository() {
-        return productRepository;
-    }
-
-    public ProductVariantRepository getProductVariantRepository() {
-        return productVariantRepository;
-    }
-
-    public EmployeeRepository getEmployeeRepository() {
-        return employeeRepository;
-    }
-
-    public AccountRepository getAccountRepository() {
-        return accountRepository;
-    }
-
-    public AuditLogRepository getAuditLogRepository() {
-        return auditLogRepository;
-    }
-
-    public CustomerRepository getCustomerRepository() {
-        return customerRepository;
-    }
-
-    public SupplierRepository getSupplierRepository() {
-        return supplierRepository;
-    }
-
-    public PromotionRepository getPromotionRepository() {
-        return promotionRepository;
-    }
-
-    public CashShiftRepository getCashShiftRepository() {
-        return cashShiftRepository;
-    }
-
-    public OrderRepository getOrderRepository() {
-        return orderRepository;
-    }
-
-    public PurchaseOrderRepository getPurchaseOrderRepository() {
-        return purchaseOrderRepository;
-    }
-
-    public StockMovementRepository getStockMovementRepository() {
-        return stockMovementRepository;
-    }
-
-    public AuditService getAuditService() {
-        return auditService;
-    }
-
-    public AuthService getAuthService() {
-        return authService;
-    }
-
-    public CatalogService getCatalogService() {
-        return catalogService;
-    }
-
-    public StaffService getStaffService() {
-        return staffService;
-    }
-
-    public CustomerService getCustomerService() {
-        return customerService;
-    }
-
-    public SupplierService getSupplierService() {
-        return supplierService;
-    }
-
-    public PromotionService getPromotionService() {
-        return promotionService;
-    }
-
-    public ShiftService getShiftService() {
-        return shiftService;
-    }
-
-    public OrderService getOrderService() {
-        return orderService;
-    }
-
-    public PurchaseOrderService getPurchaseOrderService() {
-        return purchaseOrderService;
-    }
+    public VietQrGenerator getVietQrGenerator() { return vietQrGenerator; }
+    public BarcodeLabelService getBarcodeLabelService() { return barcodeLabelService; }
+    public PdfReportService getPdfReportService() { return pdfReportService; }
+    public ExcelService getExcelService() { return excelService; }
 
     @Override
     public void close() {
