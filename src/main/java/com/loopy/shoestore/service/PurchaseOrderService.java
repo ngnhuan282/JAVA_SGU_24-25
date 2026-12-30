@@ -7,14 +7,15 @@ import com.loopy.shoestore.common.ValidationException;
 import com.loopy.shoestore.common.ValidationUtils;
 import com.loopy.shoestore.config.SessionContext;
 import com.loopy.shoestore.db.TransactionManager;
+import com.loopy.shoestore.domain.AppModule;
 import com.loopy.shoestore.domain.AuthenticatedUser;
 import com.loopy.shoestore.domain.MovementType;
+import com.loopy.shoestore.domain.PermissionAction;
 import com.loopy.shoestore.domain.ProductVariant;
 import com.loopy.shoestore.domain.PurchaseLineInput;
 import com.loopy.shoestore.domain.PurchaseOrder;
 import com.loopy.shoestore.domain.PurchaseOrderItem;
 import com.loopy.shoestore.domain.PurchaseOrderStatus;
-import com.loopy.shoestore.domain.Role;
 import com.loopy.shoestore.domain.StockMovement;
 import com.loopy.shoestore.event.AppEventBus;
 import com.loopy.shoestore.event.AppEvents;
@@ -86,7 +87,7 @@ public class PurchaseOrderService {
     }
 
     public PurchaseOrder createDraft(long supplierId, List<PurchaseLineInput> items, String note) {
-        AuthenticatedUser actor = sessionContext.requireRole(Role.ADMIN, Role.WAREHOUSE_STAFF);
+        AuthenticatedUser actor = sessionContext.requirePermission(AppModule.PURCHASE, PermissionAction.CREATE);
         Map<Long, PurchaseLineInput> consolidated = validateAndConsolidateLines(items);
         supplierRepository.findById(supplierId)
                 .orElseThrow(() -> new NotFoundException("Không tìm thấy nhà cung cấp ID=" + supplierId));
@@ -117,7 +118,7 @@ public class PurchaseOrderService {
     }
 
     public PurchaseOrder updateDraft(long poId, long supplierId, List<PurchaseLineInput> items, String note) {
-        sessionContext.requireRole(Role.ADMIN, Role.WAREHOUSE_STAFF);
+        sessionContext.requirePermission(AppModule.PURCHASE, PermissionAction.UPDATE);
         Map<Long, PurchaseLineInput> consolidated = validateAndConsolidateLines(items);
         supplierRepository.findById(supplierId)
                 .orElseThrow(() -> new NotFoundException("Không tìm thấy nhà cung cấp ID=" + supplierId));
@@ -150,7 +151,7 @@ public class PurchaseOrderService {
     }
 
     public PurchaseOrder cancelDraft(long poId, String reason) {
-        sessionContext.requireRole(Role.ADMIN, Role.WAREHOUSE_STAFF);
+        sessionContext.requirePermission(AppModule.PURCHASE, PermissionAction.DELETE);
         String cleanReason = ValidationUtils.requireNonBlank(reason, "Lý do hủy phiếu nhập");
 
         return txManager.executeInTransaction(() -> {
@@ -175,7 +176,7 @@ public class PurchaseOrderService {
      * increments inventory, recalculates weighted-average cost price, and records IMPORT stock movements.
      */
     public PurchaseOrder completePurchaseOrder(long poId) {
-        AuthenticatedUser actor = sessionContext.requireRole(Role.ADMIN, Role.WAREHOUSE_STAFF);
+        AuthenticatedUser actor = sessionContext.requirePermission(AppModule.PURCHASE, PermissionAction.UPDATE);
 
         PurchaseOrder completed = txManager.executeInTransaction(() -> {
             PurchaseOrder po = poRepository.findByIdForUpdate(poId)

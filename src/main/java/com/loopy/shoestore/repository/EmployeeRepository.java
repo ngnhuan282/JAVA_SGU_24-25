@@ -89,4 +89,22 @@ public class EmployeeRepository {
     public int setActive(long id, boolean active) {
         return jdbc.update("UPDATE employees SET is_active = ? WHERE id = ?", active, id);
     }
+
+    public boolean isReferenced(long id) {
+        long refs = jdbc.queryForLong(
+                """
+                SELECT (SELECT COUNT(*) FROM accounts WHERE employee_id = ?)
+                     + (SELECT COUNT(*) FROM orders WHERE employee_id = ?)
+                     + (SELECT COUNT(*) FROM purchase_orders WHERE employee_id = ?)
+                     + (SELECT COUNT(*) FROM cash_shifts WHERE employee_id = ?)
+                     + (SELECT COUNT(*) FROM stock_movements WHERE created_by = ?)
+                """,
+                id, id, id, id, id
+        );
+        return refs > 0;
+    }
+
+    public int deleteById(long id) {
+        return jdbc.update("DELETE FROM employees WHERE id = ?", id);
+    }
 }

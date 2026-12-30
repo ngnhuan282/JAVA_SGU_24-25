@@ -7,10 +7,11 @@ import com.loopy.shoestore.common.ValidationException;
 import com.loopy.shoestore.common.ValidationUtils;
 import com.loopy.shoestore.config.SessionContext;
 import com.loopy.shoestore.db.TransactionManager;
+import com.loopy.shoestore.domain.AppModule;
 import com.loopy.shoestore.domain.DiscountType;
+import com.loopy.shoestore.domain.PermissionAction;
 import com.loopy.shoestore.domain.Promotion;
 import com.loopy.shoestore.domain.PromotionScope;
-import com.loopy.shoestore.domain.Role;
 import com.loopy.shoestore.repository.PromotionRepository;
 
 import java.math.BigDecimal;
@@ -68,7 +69,7 @@ public class PromotionService {
             LocalDateTime endDate,
             List<Long> productIds
     ) {
-        sessionContext.requireRole(Role.ADMIN);
+        sessionContext.requirePermission(AppModule.PROMOTION, PermissionAction.CREATE);
         String cleanCode = ValidationUtils.requireNonBlank(code, "Mã khuyến mãi").toUpperCase();
         String cleanName = ValidationUtils.requireNonBlank(name, "Tên khuyến mãi");
         validatePromotionFields(scope, discountType, discountValue, minOrderAmount, maxDiscountAmount, usageLimit, startDate, endDate, productIds);
@@ -106,7 +107,7 @@ public class PromotionService {
             boolean active,
             List<Long> productIds
     ) {
-        sessionContext.requireRole(Role.ADMIN);
+        sessionContext.requirePermission(AppModule.PROMOTION, PermissionAction.UPDATE);
         Promotion existing = promotionRepository.findById(id)
                 .orElseThrow(() -> new NotFoundException("Không tìm thấy khuyến mãi ID=" + id));
 
@@ -130,6 +131,28 @@ public class PromotionService {
                     Map.of("discountValue", discountValue, "active", active)
             );
             return promotionRepository.findById(id).orElseThrow();
+        });
+    }
+
+    /**
+     * Hard-deletes an unused promotion, or soft-deactivates if already referenced by orders.
+     */
+    public boolean deletePromotion(long id) {
+        sessionContext.requirePermission(AppModule.PROMOTION, PermissionAction.DELETE);
+        Promotion existing = promotionRepository.findById(id)
+                .orElseThrow(() -> new NotFoundException("Không tìm thấy khuyến mãi ID=" + id));
+
+        return txManager.executeInTransaction(() -> {
+            if (promotionRepository.isReferenced(id)) {
+                promotionRepository.setActive(id, false);
+                auditService.record("PROMOTION_DEACTIVATED", "PROMOTION", existing.code(),
+                        Map.of("active", existing.active()), Map.of("active", false));
+                return false;
+            }
+            promotionRepository.deleteById(id);
+            auditService.record("PROMOTION_DELETED", "PROMOTION", existing.code(),
+                    Map.of("code", existing.code(), "name", existing.name()), null);
+            return true;
         });
     }
 

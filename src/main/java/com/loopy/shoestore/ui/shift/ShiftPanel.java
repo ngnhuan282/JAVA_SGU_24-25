@@ -1,16 +1,21 @@
 package com.loopy.shoestore.ui.shift;
 
 import com.loopy.shoestore.config.AppContext;
+import com.loopy.shoestore.config.SessionContext;
+import com.loopy.shoestore.domain.AppModule;
 import com.loopy.shoestore.domain.CashShift;
+import com.loopy.shoestore.domain.PermissionAction;
 import com.loopy.shoestore.domain.ShiftStatus;
 import com.loopy.shoestore.domain.ShiftSummary;
 import com.loopy.shoestore.ui.common.AsyncTask;
+import com.loopy.shoestore.ui.common.PaginationBar;
 import com.loopy.shoestore.ui.common.StyledDialog;
 import com.loopy.shoestore.ui.common.UiUtils;
 import com.loopy.shoestore.ui.theme.ThemeManager;
 import net.miginfocom.swing.MigLayout;
 
 import javax.swing.JButton;
+import javax.swing.JComboBox;
 import javax.swing.JLabel;
 import javax.swing.JOptionPane;
 import javax.swing.JPanel;
@@ -21,6 +26,7 @@ import java.awt.Font;
 import java.math.BigDecimal;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Locale;
 
 /**
  * Clean White-Card Cashier Shift Management: Open Shift, Live Reconciliation, Close Shift & PDF handover.
@@ -41,9 +47,18 @@ public class ShiftPanel extends JPanel {
         @Override public boolean isCellEditable(int r, int c) { return false; }
     };
     private final JTable table = new JTable(model);
+    private final PaginationBar paginationBar = new PaginationBar(15, this::applyFilter);
 
+    private final JComboBox<Object> cboStatus = UiUtils.styleFilterCombo(new JComboBox<>(
+            new Object[]{"Tất cả trạng thái", ShiftStatus.OPEN, ShiftStatus.CLOSED}
+    ));
+    private final JTextField txtSearch = UiUtils.searchField("Tìm mã ca, thu ngân...");
     private CashShift currentOpenShift;
+    private List<CashShift> allShifts = List.of();
     private List<CashShift> displayedShifts = List.of();
+    private boolean canCreate;
+    private boolean canUpdate;
+    private boolean suppressFilterEvents = false;
 
     public ShiftPanel(AppContext context) {
         this.context = context;
@@ -53,11 +68,17 @@ public class ShiftPanel extends JPanel {
     }
 
     private void initUi() {
+        SessionContext sc = context.getSessionContext();
+        canCreate = sc.hasPermission(AppModule.SHIFT, PermissionAction.CREATE);
+        canUpdate = sc.hasPermission(AppModule.SHIFT, PermissionAction.UPDATE);
+
         // 1. Floating White Action Toolbar Card
         JPanel toolbar = UiUtils.createToolbarCard();
         JPanel leftActions = new JPanel(new MigLayout("insets 0, gap 6", "[][][]"));
         leftActions.setOpaque(false);
 
+        btnOpenShift.setEnabled(canCreate);
+        btnCloseShift.setEnabled(canUpdate);
         btnOpenShift.addActionListener(e -> openShiftDialog());
         btnCloseShift.addActionListener(e -> closeShiftDialog());
         btnExportPdf.addActionListener(e -> exportSelectedShiftPdf());
@@ -66,12 +87,26 @@ public class ShiftPanel extends JPanel {
         leftActions.add(btnCloseShift);
         leftActions.add(btnExportPdf);
 
+        JPanel rightFilters = new JPanel(new MigLayout("insets 0, gap 8, fillx", "[][grow][]"));
+        rightFilters.setOpaque(false);
+        cboStatus.addActionListener(e -> { if (!suppressFilterEvents) { paginationBar.resetToFirstPage(); applyFilter(); } });
+        txtSearch.addActionListener(e -> { paginationBar.resetToFirstPage(); applyFilter(); });
         JButton btnRefresh = UiUtils.refreshButton();
-        btnRefresh.addActionListener(e -> refreshData());
+        btnRefresh.addActionListener(e -> {
+            suppressFilterEvents = true;
+            txtSearch.setText("");
+            cboStatus.setSelectedIndex(0);
+            suppressFilterEvents = false;
+            paginationBar.resetToFirstPage();
+            refreshData();
+        });
+        rightFilters.add(cboStatus, "w 150!, h 38!");
+        rightFilters.add(txtSearch, "w 180:240:, growx, h 38!");
+        rightFilters.add(btnRefresh, "h 38!");
 
         toolbar.add(leftActions);
         toolbar.add(new JLabel(), "growx");
-        toolbar.add(btnRefresh, "h 38!");
+        toolbar.add(rightFilters, "growx");
         add(toolbar, "growx, wrap");
 
         // 2. Live Active Shift Status Banner Card
@@ -85,7 +120,7 @@ public class ShiftPanel extends JPanel {
 
         // 3. History Table Card (double-click row to inspect shift summary)
         UiUtils.onDoubleClick(table, this::showSelectedShiftDetail);
-        add(UiUtils.wrapTableInCard(table, "Lịch sử ca làm việc & đối soát két tiền (nhấp đúp dòng để xem chi tiết)"), "grow");
+        add(UiUtils.wrapTableInCard(table, "Lịch sử ca làm việc & đối soát két tiền (nhấp đúp dòng để xem chi tiết)", paginationBar), "grow");
     }
 
     private void showSelectedShiftDetail() {
@@ -124,7 +159,7 @@ public class ShiftPanel extends JPanel {
             ShiftSummary summary = (ShiftSummary) res[1];
             @SuppressWarnings("unchecked")
             List<CashShift> history = (List<CashShift>) res[2];
-            displayedShifts = history;
+            allShifts = history;
 
             if (currentOpenShift != null && summary != null) {
                 lblCurrentStatus.setText("● CA ĐANG MỞ: " + currentOpenShift.shiftCode()
@@ -140,30 +175,45 @@ public class ShiftPanel extends JPanel {
                         summary.completedOrders()
                 ));
                 btnOpenShift.setEnabled(false);
-                btnCloseShift.setEnabled(true);
+                btnCloseShift.setEnabled(canUpdate);
             } else {
                 lblCurrentStatus.setText("○ Chưa có ca thu ngân nào đang mở");
                 lblCurrentStatus.setForeground(ThemeManager.WARNING_AMBER);
                 lblLiveStats.setText("Nhấn 'MỞ CA' trên thanh công cụ để nhập tiền mặt đầu ca trước khi bắt đầu bán hàng.");
-                btnOpenShift.setEnabled(true);
+                btnOpenShift.setEnabled(canCreate);
                 btnCloseShift.setEnabled(false);
             }
 
-            model.setRowCount(0);
-            for (CashShift s : history) {
-                model.addRow(new Object[]{
-                        s.shiftCode(),
-                        s.employeeName(),
-                        s.status() == ShiftStatus.OPEN ? "Đang mở" : "Đã chốt",
-                        UiUtils.formatDateTime(s.openedAt()),
-                        UiUtils.formatDateTime(s.closedAt()),
-                        UiUtils.formatVnd(s.openingCash()),
-                        s.expectedCash() != null ? UiUtils.formatVnd(s.expectedCash()) : "—",
-                        s.actualCash() != null ? UiUtils.formatVnd(s.actualCash()) : "—",
-                        s.variance() != null ? UiUtils.formatVnd(s.variance()) : "—"
-                });
-            }
+            applyFilter();
         });
+    }
+
+    private void applyFilter() {
+        ShiftStatus filterStatus = cboStatus.getSelectedItem() instanceof ShiftStatus st ? st : null;
+        String kw = txtSearch.getText().trim().toLowerCase(Locale.ROOT);
+
+        List<CashShift> filtered = allShifts.stream()
+                .filter(s -> filterStatus == null || s.status() == filterStatus)
+                .filter(s -> kw.isEmpty()
+                        || s.shiftCode().toLowerCase(Locale.ROOT).contains(kw)
+                        || s.employeeName().toLowerCase(Locale.ROOT).contains(kw))
+                .toList();
+
+        displayedShifts = paginationBar.sliceList(filtered);
+        model.setRowCount(0);
+        for (CashShift s : displayedShifts) {
+            model.addRow(new Object[]{
+                    s.shiftCode(),
+                    s.employeeName(),
+                    s.status() == ShiftStatus.OPEN ? "Đang mở" : "Đã chốt",
+                    UiUtils.formatDateTime(s.openedAt()),
+                    UiUtils.formatDateTime(s.closedAt()),
+                    UiUtils.formatVnd(s.openingCash()),
+                    s.expectedCash() != null ? UiUtils.formatVnd(s.expectedCash()) : "—",
+                    s.actualCash() != null ? UiUtils.formatVnd(s.actualCash()) : "—",
+                    s.variance() != null ? UiUtils.formatVnd(s.variance()) : "—"
+            });
+        }
     }
 
     private void openShiftDialog() {

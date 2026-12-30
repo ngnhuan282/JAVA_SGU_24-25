@@ -12,10 +12,12 @@ public class AccountRepository {
     private static final String BASE_SELECT = """
             SELECT a.id, a.employee_id, e.code AS employee_code, e.full_name AS employee_full_name,
                    e.is_active AS employee_active, a.username, a.password_hash, a.role,
+                   a.permission_group_id, pg.name AS permission_group_name,
                    a.failed_attempts, a.locked_until, a.is_active, a.last_login_at,
                    a.created_at, a.updated_at
             FROM accounts a
             JOIN employees e ON e.id = a.employee_id
+            LEFT JOIN permission_groups pg ON pg.id = a.permission_group_id
             """;
 
     private static final RowMapper<Account> MAPPER = rs -> new Account(
@@ -32,7 +34,9 @@ public class AccountRepository {
             rs.getBoolean("is_active"),
             JdbcHelper.toLocalDateTime(rs.getTimestamp("last_login_at")),
             JdbcHelper.toLocalDateTime(rs.getTimestamp("created_at")),
-            JdbcHelper.toLocalDateTime(rs.getTimestamp("updated_at"))
+            JdbcHelper.toLocalDateTime(rs.getTimestamp("updated_at")),
+            JdbcHelper.getNullableLong(rs, "permission_group_id"),
+            rs.getString("permission_group_name")
     );
 
     private final JdbcHelper jdbc;
@@ -58,12 +62,23 @@ public class AccountRepository {
     }
 
     public long create(long employeeId, String username, String passwordHash, Role role) {
-        String sql = "INSERT INTO accounts (employee_id, username, password_hash, role) VALUES (?, ?, ?, ?)";
-        return jdbc.insertAndReturnKey(sql, employeeId, username, passwordHash, role);
+        return create(employeeId, username, passwordHash, role, null);
+    }
+
+    public long create(long employeeId, String username, String passwordHash, Role role, Long permissionGroupId) {
+        String sql = "INSERT INTO accounts (employee_id, username, password_hash, role, permission_group_id) VALUES (?, ?, ?, ?, ?)";
+        return jdbc.insertAndReturnKey(sql, employeeId, username, passwordHash, role, permissionGroupId);
     }
 
     public int updateRoleAndActive(long id, Role role, boolean active) {
         return jdbc.update("UPDATE accounts SET role = ?, is_active = ? WHERE id = ?", role, active, id);
+    }
+
+    public int updateRoleGroupAndActive(long id, Role role, Long permissionGroupId, boolean active) {
+        return jdbc.update(
+                "UPDATE accounts SET role = ?, permission_group_id = ?, is_active = ? WHERE id = ?",
+                role, permissionGroupId, active, id
+        );
     }
 
     public int updatePasswordHash(long id, String passwordHash) {
@@ -86,5 +101,17 @@ public class AccountRepository {
 
     public int unlockAccount(long id) {
         return jdbc.update("UPDATE accounts SET failed_attempts = 0, locked_until = NULL WHERE id = ?", id);
+    }
+
+    public int setActive(long id, boolean active) {
+        return jdbc.update("UPDATE accounts SET is_active = ? WHERE id = ?", active, id);
+    }
+
+    public boolean isReferenced(long id) {
+        return jdbc.queryForLong("SELECT COUNT(*) FROM audit_logs WHERE actor_id = ?", id) > 0;
+    }
+
+    public int deleteById(long id) {
+        return jdbc.update("DELETE FROM accounts WHERE id = ?", id);
     }
 }

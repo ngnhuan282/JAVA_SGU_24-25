@@ -29,9 +29,10 @@ public class VietQrDialog extends JDialog {
 
     public VietQrDialog(Window owner, VietQrGenerator generator, BigDecimal amount, String reference) {
         super(owner, "Thanh toán chuyển khoản — VietQR", ModalityType.APPLICATION_MODAL);
-        setSize(450, 560);
-        setLocationRelativeTo(owner);
         initUi(generator, amount, reference);
+        StyledDialog.bindEscapeToClose(this);
+        pack();
+        StyledDialog.configureModalSize(this, owner, Math.max(getPreferredSize().width + 16, 470), Math.max(getPreferredSize().height + 16, 560));
     }
 
     private void initUi(VietQrGenerator generator, BigDecimal amount, String reference) {

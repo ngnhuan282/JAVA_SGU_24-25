@@ -17,11 +17,13 @@ import com.loopy.shoestore.repository.CustomerRepository;
 import com.loopy.shoestore.repository.EmployeeRepository;
 import com.loopy.shoestore.repository.JdbcHelper;
 import com.loopy.shoestore.repository.OrderRepository;
+import com.loopy.shoestore.repository.PermissionGroupRepository;
 import com.loopy.shoestore.repository.ProductRepository;
 import com.loopy.shoestore.repository.ProductVariantRepository;
 import com.loopy.shoestore.repository.PromotionRepository;
 import com.loopy.shoestore.repository.PurchaseOrderRepository;
 import com.loopy.shoestore.repository.ReportRepository;
+import com.loopy.shoestore.repository.RolePermissionRepository;
 import com.loopy.shoestore.repository.StockMovementRepository;
 import com.loopy.shoestore.repository.SupplierRepository;
 import com.loopy.shoestore.service.AuditService;
@@ -29,6 +31,7 @@ import com.loopy.shoestore.service.AuthService;
 import com.loopy.shoestore.service.CatalogService;
 import com.loopy.shoestore.service.CustomerService;
 import com.loopy.shoestore.service.OrderService;
+import com.loopy.shoestore.service.PermissionService;
 import com.loopy.shoestore.service.PromotionService;
 import com.loopy.shoestore.service.PurchaseOrderService;
 import com.loopy.shoestore.service.ReportService;
@@ -67,10 +70,13 @@ public final class AppContext implements AutoCloseable {
     private final PurchaseOrderRepository purchaseOrderRepository;
     private final StockMovementRepository stockMovementRepository;
     private final ReportRepository reportRepository;
+    private final RolePermissionRepository rolePermissionRepository;
+    private final PermissionGroupRepository permissionGroupRepository;
 
     // Services
     private final AuditService auditService;
     private final AuthService authService;
+    private final PermissionService permissionService;
     private final CatalogService catalogService;
     private final StaffService staffService;
     private final CustomerService customerService;
@@ -121,16 +127,26 @@ public final class AppContext implements AutoCloseable {
         this.purchaseOrderRepository = new PurchaseOrderRepository(jdbcHelper);
         this.stockMovementRepository = new StockMovementRepository(jdbcHelper);
         this.reportRepository = new ReportRepository(jdbcHelper);
+        this.rolePermissionRepository = new RolePermissionRepository(jdbcHelper);
+        this.permissionGroupRepository = new PermissionGroupRepository(jdbcHelper);
 
         // Services
         this.auditService = new AuditService(auditLogRepository, sessionContext);
-        this.authService = new AuthService(accountRepository, sessionContext, auditService, transactionManager);
+        this.authService = new AuthService(
+                accountRepository, rolePermissionRepository, permissionGroupRepository,
+                sessionContext, auditService, transactionManager, java.time.Clock.systemDefaultZone()
+        );
+        this.permissionService = new PermissionService(
+                rolePermissionRepository, permissionGroupRepository,
+                transactionManager, sessionContext, auditService, eventBus
+        );
         this.catalogService = new CatalogService(
                 brandRepository, categoryRepository, productRepository, productVariantRepository,
                 transactionManager, sessionContext, auditService, eventBus
         );
         this.staffService = new StaffService(
-                employeeRepository, accountRepository, transactionManager, sessionContext, auditService, eventBus
+                employeeRepository, accountRepository, permissionGroupRepository,
+                transactionManager, sessionContext, auditService, eventBus
         );
         this.customerService = new CustomerService(
                 customerRepository, transactionManager, sessionContext, auditService, eventBus
@@ -185,9 +201,12 @@ public final class AppContext implements AutoCloseable {
     public PurchaseOrderRepository getPurchaseOrderRepository() { return purchaseOrderRepository; }
     public StockMovementRepository getStockMovementRepository() { return stockMovementRepository; }
     public ReportRepository getReportRepository() { return reportRepository; }
+    public RolePermissionRepository getRolePermissionRepository() { return rolePermissionRepository; }
+    public PermissionGroupRepository getPermissionGroupRepository() { return permissionGroupRepository; }
 
     public AuditService getAuditService() { return auditService; }
     public AuthService getAuthService() { return authService; }
+    public PermissionService getPermissionService() { return permissionService; }
     public CatalogService getCatalogService() { return catalogService; }
     public StaffService getStaffService() { return staffService; }
     public CustomerService getCustomerService() { return customerService; }

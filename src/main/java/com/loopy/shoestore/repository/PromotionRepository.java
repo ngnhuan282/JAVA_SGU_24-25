@@ -143,6 +143,19 @@ public class PromotionRepository {
         return jdbc.update("UPDATE promotions SET used_count = GREATEST(0, used_count - 1) WHERE id = ?", promotionId);
     }
 
+    public int setActive(long id, boolean active) {
+        return jdbc.update("UPDATE promotions SET is_active = ? WHERE id = ?", active, id);
+    }
+
+    public boolean isReferenced(long id) {
+        return jdbc.queryForLong("SELECT COUNT(*) FROM orders WHERE promotion_id = ?", id) > 0;
+    }
+
+    public int deleteById(long id) {
+        jdbc.update("DELETE FROM promotion_products WHERE promotion_id = ?", id);
+        return jdbc.update("DELETE FROM promotions WHERE id = ?", id);
+    }
+
     private Promotion attachProductIds(Promotion promo) {
         if (promo.scope() != PromotionScope.PRODUCT) {
             return promo;

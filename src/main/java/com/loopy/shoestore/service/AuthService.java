@@ -6,18 +6,29 @@ import com.loopy.shoestore.common.ValidationUtils;
 import com.loopy.shoestore.config.SessionContext;
 import com.loopy.shoestore.db.TransactionManager;
 import com.loopy.shoestore.domain.Account;
+import com.loopy.shoestore.domain.AppModule;
 import com.loopy.shoestore.domain.AuthenticatedUser;
+import com.loopy.shoestore.domain.GroupPermission;
+import com.loopy.shoestore.domain.PermissionAction;
+import com.loopy.shoestore.domain.PermissionGroup;
+import com.loopy.shoestore.domain.RolePermission;
 import com.loopy.shoestore.repository.AccountRepository;
+import com.loopy.shoestore.repository.PermissionGroupRepository;
+import com.loopy.shoestore.repository.RolePermissionRepository;
 import org.mindrot.jbcrypt.BCrypt;
 
 import java.time.Clock;
 import java.time.Duration;
 import java.time.LocalDateTime;
+import java.util.EnumMap;
+import java.util.EnumSet;
+import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 
 /**
  * Handles BCrypt authentication, session management, password changes,
- * and brute-force account lockout protection.
+ * brute-force account lockout protection, and live custom permission-group loading.
  */
 public class AuthService {
 
@@ -25,6 +36,8 @@ public class AuthService {
     public static final int LOCKOUT_DURATION_MINUTES = 15;
 
     private final AccountRepository accountRepository;
+    private final RolePermissionRepository rolePermissionRepository;
+    private final PermissionGroupRepository permissionGroupRepository;
     private final SessionContext sessionContext;
     private final AuditService auditService;
     private final TransactionManager txManager;
@@ -36,7 +49,7 @@ public class AuthService {
             AuditService auditService,
             TransactionManager txManager
     ) {
-        this(accountRepository, sessionContext, auditService, txManager, Clock.systemDefaultZone());
+        this(accountRepository, null, null, sessionContext, auditService, txManager, Clock.systemDefaultZone());
     }
 
     public AuthService(
@@ -46,7 +59,32 @@ public class AuthService {
             TransactionManager txManager,
             Clock clock
     ) {
+        this(accountRepository, null, null, sessionContext, auditService, txManager, clock);
+    }
+
+    public AuthService(
+            AccountRepository accountRepository,
+            RolePermissionRepository rolePermissionRepository,
+            SessionContext sessionContext,
+            AuditService auditService,
+            TransactionManager txManager,
+            Clock clock
+    ) {
+        this(accountRepository, rolePermissionRepository, null, sessionContext, auditService, txManager, clock);
+    }
+
+    public AuthService(
+            AccountRepository accountRepository,
+            RolePermissionRepository rolePermissionRepository,
+            PermissionGroupRepository permissionGroupRepository,
+            SessionContext sessionContext,
+            AuditService auditService,
+            TransactionManager txManager,
+            Clock clock
+    ) {
         this.accountRepository = accountRepository;
+        this.rolePermissionRepository = rolePermissionRepository;
+        this.permissionGroupRepository = permissionGroupRepository;
         this.sessionContext = sessionContext;
         this.auditService = auditService;
         this.txManager = txManager;
@@ -111,13 +149,28 @@ public class AuthService {
             );
         }
 
+        String resolvedGroupName = account.effectiveGroupDisplayName();
+        if (permissionGroupRepository != null && account.permissionGroupId() != null) {
+            Optional<PermissionGroup> grp = permissionGroupRepository.findById(account.permissionGroupId());
+            if (grp.isPresent()) {
+                if (!grp.get().active()) {
+                    throw new AuthenticationException(
+                            "Nhóm quyền '" + grp.get().name() + "' của tài khoản này đang bị vô hiệu hóa. Vui lòng liên hệ Quản trị viên."
+                    );
+                }
+                resolvedGroupName = grp.get().name();
+            }
+        }
+
         AuthenticatedUser principal = new AuthenticatedUser(
                 account.id(),
                 account.employeeId(),
                 account.employeeCode(),
                 account.username(),
                 account.employeeFullName(),
-                account.role()
+                account.role(),
+                account.permissionGroupId(),
+                resolvedGroupName
         );
 
         txManager.executeInTransactionWithoutResult(() -> {
@@ -129,12 +182,47 @@ public class AuthService {
                     "ACCOUNT",
                     String.valueOf(account.id()),
                     null,
-                    Map.of("username", account.username(), "role", account.role().name())
+                    Map.of(
+                            "username", account.username(),
+                            "role", account.role().name(),
+                            "permissionGroup", principal.effectiveGroupDisplayName()
+                    )
             );
         });
 
-        sessionContext.setCurrentUser(principal);
+        loadSessionPermissions(account, principal);
         return principal;
+    }
+
+    private void loadSessionPermissions(Account account, AuthenticatedUser principal) {
+        if (permissionGroupRepository != null && account.permissionGroupId() != null) {
+            List<GroupPermission> items = permissionGroupRepository.findItemsByGroupId(account.permissionGroupId());
+            if (!items.isEmpty()) {
+                Map<AppModule, EnumSet<PermissionAction>> map = new EnumMap<>(AppModule.class);
+                for (AppModule m : AppModule.values()) {
+                    map.put(m, EnumSet.noneOf(PermissionAction.class));
+                }
+                for (GroupPermission gp : items) {
+                    map.put(gp.module(), gp.toActionSet());
+                }
+                sessionContext.setCurrentUser(principal, map);
+                return;
+            }
+        }
+
+        if (rolePermissionRepository != null) {
+            List<RolePermission> dbPerms = rolePermissionRepository.findByRole(account.role());
+            Map<AppModule, EnumSet<PermissionAction>> map = new EnumMap<>(AppModule.class);
+            for (AppModule m : AppModule.values()) {
+                map.put(m, AppModule.defaultPermission(account.role(), m).toActionSet());
+            }
+            for (RolePermission rp : dbPerms) {
+                map.put(rp.module(), rp.toActionSet());
+            }
+            sessionContext.setCurrentUser(principal, map);
+        } else {
+            sessionContext.setCurrentUser(principal);
+        }
     }
 
     public void logout() {

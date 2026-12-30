@@ -7,8 +7,10 @@ import com.loopy.shoestore.common.PageResult;
 import com.loopy.shoestore.common.ValidationUtils;
 import com.loopy.shoestore.config.SessionContext;
 import com.loopy.shoestore.db.TransactionManager;
+import com.loopy.shoestore.domain.AppModule;
 import com.loopy.shoestore.domain.AuthenticatedUser;
 import com.loopy.shoestore.domain.CashShift;
+import com.loopy.shoestore.domain.PermissionAction;
 import com.loopy.shoestore.domain.Role;
 import com.loopy.shoestore.domain.ShiftStatus;
 import com.loopy.shoestore.domain.ShiftSummary;
@@ -67,7 +69,7 @@ public class ShiftService {
     }
 
     public CashShift openShift(BigDecimal openingCash, String note) {
-        AuthenticatedUser actor = sessionContext.requireRole(Role.ADMIN, Role.SALES_STAFF);
+        AuthenticatedUser actor = sessionContext.requirePermission(AppModule.SHIFT, PermissionAction.CREATE);
         BigDecimal cleanOpening = ValidationUtils.requireNonNegativeAmount(openingCash, "Tiền mặt đầu ca")
                 .setScale(2, RoundingMode.HALF_UP);
         String cleanNote = (note == null || note.isBlank()) ? null : note.trim();
@@ -93,14 +95,14 @@ public class ShiftService {
     }
 
     public ShiftSummary getShiftSummary(long shiftId) {
-        sessionContext.requireRole(Role.ADMIN, Role.SALES_STAFF);
+        sessionContext.requirePermission(AppModule.SHIFT, PermissionAction.VIEW);
         CashShift shift = shiftRepository.findById(shiftId)
                 .orElseThrow(() -> new NotFoundException("Không tìm thấy ca làm việc ID=" + shiftId));
         return buildSummary(shift);
     }
 
     public ShiftSummary closeShift(long shiftId, BigDecimal actualCash, String note) {
-        AuthenticatedUser actor = sessionContext.requireRole(Role.ADMIN, Role.SALES_STAFF);
+        AuthenticatedUser actor = sessionContext.requirePermission(AppModule.SHIFT, PermissionAction.UPDATE);
         BigDecimal cleanActual = ValidationUtils.requireNonNegativeAmount(actualCash, "Tiền mặt thực đếm cuối ca")
                 .setScale(2, RoundingMode.HALF_UP);
         String cleanNote = (note == null || note.isBlank()) ? null : note.trim();
@@ -112,7 +114,9 @@ public class ShiftService {
             if (shift.status() != ShiftStatus.OPEN) {
                 throw new BusinessException("Ca làm việc '" + shift.shiftCode() + "' đã được chốt trước đó.");
             }
-            if (actor.role() != Role.ADMIN && shift.employeeId() != actor.employeeId()) {
+            boolean canCloseAnyShift = actor.role() == Role.ADMIN
+                    || sessionContext.hasPermission(AppModule.SHIFT, PermissionAction.DELETE);
+            if (!canCloseAnyShift && shift.employeeId() != actor.employeeId()) {
                 throw new AuthorizationException("Bạn chỉ được phép chốt ca làm việc của chính mình.");
             }
 
@@ -151,8 +155,11 @@ public class ShiftService {
 
     public PageResult<CashShift> searchShifts(Long employeeId, ShiftStatus status,
                                               LocalDateTime from, LocalDateTime to, int page, int size) {
-        AuthenticatedUser actor = sessionContext.requireRole(Role.ADMIN, Role.SALES_STAFF);
-        Long effectiveEmployeeId = actor.role() == Role.ADMIN ? employeeId : Long.valueOf(actor.employeeId());
+        AuthenticatedUser actor = sessionContext.requirePermission(AppModule.SHIFT, PermissionAction.VIEW);
+        boolean canViewAll = actor.role() == Role.ADMIN
+                || sessionContext.hasPermission(AppModule.SHIFT, PermissionAction.DELETE)
+                || sessionContext.hasPermission(AppModule.AUDIT, PermissionAction.VIEW);
+        Long effectiveEmployeeId = canViewAll ? employeeId : Long.valueOf(actor.employeeId());
         return shiftRepository.search(effectiveEmployeeId, status, from, to, page, size);
     }
 

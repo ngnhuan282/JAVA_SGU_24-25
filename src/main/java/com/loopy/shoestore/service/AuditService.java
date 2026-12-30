@@ -6,9 +6,10 @@ import com.fasterxml.jackson.databind.SerializationFeature;
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 import com.loopy.shoestore.common.PageResult;
 import com.loopy.shoestore.config.SessionContext;
+import com.loopy.shoestore.domain.AppModule;
 import com.loopy.shoestore.domain.AuditLog;
 import com.loopy.shoestore.domain.AuthenticatedUser;
-import com.loopy.shoestore.domain.Role;
+import com.loopy.shoestore.domain.PermissionAction;
 import com.loopy.shoestore.repository.AuditLogRepository;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -50,7 +51,7 @@ public class AuditService {
 
     public PageResult<AuditLog> searchLogs(String actorUsername, String action, String entityType,
                                            LocalDateTime from, LocalDateTime to, int page, int size) {
-        sessionContext.requireRole(Role.ADMIN);
+        sessionContext.requirePermission(AppModule.AUDIT, PermissionAction.VIEW);
         return auditLogRepository.search(actorUsername, action, entityType, from, to, page, size);
     }
 

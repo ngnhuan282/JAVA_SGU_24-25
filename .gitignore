@@ -14,6 +14,7 @@ release.properties
 # Logs & runtime exports
 logs/
 *.log
+data/
 
 # Compiled Java classes & stray JARs (keep Maven Wrapper if present)
 *.class

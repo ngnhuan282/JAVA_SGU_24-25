@@ -2,8 +2,10 @@ package com.loopy.shoestore.ui.main;
 
 import com.formdev.flatlaf.FlatClientProperties;
 import com.loopy.shoestore.config.AppContext;
+import com.loopy.shoestore.config.SessionContext;
+import com.loopy.shoestore.domain.AppModule;
 import com.loopy.shoestore.domain.AuthenticatedUser;
-import com.loopy.shoestore.domain.Role;
+import com.loopy.shoestore.domain.PermissionAction;
 import com.loopy.shoestore.event.AppEvents;
 import com.loopy.shoestore.ui.audit.AuditLogPanel;
 import com.loopy.shoestore.ui.catalog.CatalogPanel;
@@ -16,6 +18,7 @@ import com.loopy.shoestore.ui.inventory.PurchaseOrderPanel;
 import com.loopy.shoestore.ui.inventory.SupplierPanel;
 import com.loopy.shoestore.ui.login.LoginFrame;
 import com.loopy.shoestore.ui.order.OrderHistoryPanel;
+import com.loopy.shoestore.ui.permission.PermissionPanel;
 import com.loopy.shoestore.ui.pos.PosPanel;
 import com.loopy.shoestore.ui.promotion.PromotionPanel;
 import com.loopy.shoestore.ui.shift.ShiftPanel;
@@ -39,13 +42,14 @@ import java.awt.Color;
 import java.awt.Cursor;
 import java.awt.Dimension;
 import java.awt.Font;
+import java.awt.GraphicsEnvironment;
+import java.awt.Rectangle;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
 /**
- * Clean White Sidebar + Soft Ice-Gray Canvas application shell modeled on modern desktop inventory suites:
- * - Pure white left sidebar with crisp SVG vector icons and soft sky-blue (#C3E5FF) active pill
- * - Role-based navigation (ADMIN / SALES_STAFF / WAREHOUSE_STAFF)
+ * Clean White Sidebar + Soft Ice-Gray Canvas application shell with dynamic RBAC visibility:
+ * - Sidebar modules are shown/hidden dynamically from the live database permission matrix (VIEW permission)
  * - Live Cash Shift status indicator & AppEventBus synchronization
  */
 public class MainFrame extends JFrame {
@@ -65,6 +69,7 @@ public class MainFrame extends JFrame {
     private final Map<String, JButton> navButtons = new LinkedHashMap<>();
     private final Map<String, Runnable> refreshers = new LinkedHashMap<>();
     private final JLabel lblShiftBadge = new JLabel("Đang kiểm tra ca...");
+    private final JPanel navList = new JPanel(new MigLayout("insets 8 10 8 10, gap 2, wrap 1, fillx", "[grow, fill]"));
 
     private String activeCard = "DASHBOARD";
 
@@ -74,14 +79,17 @@ public class MainFrame extends JFrame {
 
         setTitle("Hệ thống quản lý cửa hàng giày — " + context.getConfig().getAppName());
         setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
-        setSize(1400, 860);
-        setMinimumSize(new Dimension(1180, 700));
+        Rectangle usable = GraphicsEnvironment.getLocalGraphicsEnvironment().getMaximumWindowBounds();
+        int initW = Math.min(1420, Math.max(1180, usable.width - 24));
+        int initH = Math.min(840, Math.max(700, usable.height - 24));
+        setSize(initW, initH);
+        setMinimumSize(new Dimension(1120, 680));
         setLocationRelativeTo(null);
 
         initUi();
         subscribeEvents();
         updateShiftBadge();
-        switchCard(defaultCardForRole(currentUser.role()));
+        selectInitialCard();
     }
 
     private void initUi() {
@@ -89,20 +97,20 @@ public class MainFrame extends JFrame {
         getContentPane().setBackground(ThemeManager.CANVAS_BG);
 
         // --- Pure White Left Sidebar ---
-        JPanel sidebar = new JPanel(new MigLayout("insets 0, gap 0, wrap 1, fillx", "[244!, fill]", "[][][grow][]"));
+        JPanel sidebar = new JPanel(new MigLayout("insets 0, gap 0, wrap 1, fillx", "[248!, fill]", "[][][grow][]"));
         sidebar.setBackground(ThemeManager.SURFACE_BG);
         sidebar.setBorder(BorderFactory.createMatteBorder(0, 0, 0, 1, ThemeManager.BORDER_LIGHT));
 
-        // User Profile Header (Avatar on left, Name + Role + Shift pill on right)
-        JPanel profileHeader = new JPanel(new MigLayout("insets 16 14 14 14, gap 10 2, fillx", "[][grow]", "[]2[]4[]"));
+        // User Profile Header
+        JPanel profileHeader = new JPanel(new MigLayout("insets 14 14 12 14, gap 10 2, fillx", "[][grow]", "[]2[]4[]"));
         profileHeader.setBackground(ThemeManager.SURFACE_BG);
 
-        JLabel lblAvatar = new JLabel(UiUtils.svgIcon("avatar-user", 46));
+        JLabel lblAvatar = new JLabel(UiUtils.svgIcon("avatar-user", 44));
         JLabel lblName = new JLabel(currentUser.fullName());
         lblName.setFont(new Font("Segoe UI", Font.BOLD, 14));
         lblName.setForeground(ThemeManager.TEXT_PRIMARY);
 
-        JLabel lblRole = new JLabel(currentUser.role().getDisplayName());
+        JLabel lblRole = new JLabel(currentUser.effectiveGroupDisplayName());
         lblRole.setFont(new Font("Segoe UI", Font.PLAIN, 12));
         lblRole.setForeground(ThemeManager.TEXT_MUTED);
 
@@ -120,55 +128,12 @@ public class MainFrame extends JFrame {
         topDiv.setForeground(ThemeManager.BORDER_LIGHT);
         sidebar.add(topDiv, "growx");
 
-        // Navigation Items
-        JPanel navList = new JPanel(new MigLayout("insets 10 10 10 10, gap 4, wrap 1, fillx", "[grow, fill]"));
         navList.setBackground(ThemeManager.SURFACE_BG);
-
-        Role role = currentUser.role();
-
-        DashboardPanel dashboardPanel = new DashboardPanel(context);
-        registerPanel(navList, "DASHBOARD", "Trang chủ", "nav-dashboard", dashboardPanel, dashboardPanel::refreshData);
-
-        if (role == Role.ADMIN || role == Role.SALES_STAFF) {
-            PosPanel posPanel = new PosPanel(context);
-            registerPanel(navList, "POS", "Bán hàng POS", "nav-pos", posPanel, posPanel::refreshData);
-
-            ShiftPanel shiftPanel = new ShiftPanel(context);
-            registerPanel(navList, "SHIFT", "Ca thu ngân", "nav-shift", shiftPanel, shiftPanel::refreshData);
-        }
-
-        CatalogPanel catalogPanel = new CatalogPanel(context);
-        registerPanel(navList, "CATALOG", "Sản phẩm", "nav-catalog", catalogPanel, catalogPanel::refreshData);
-
-        OrderHistoryPanel orderPanel = new OrderHistoryPanel(context);
-        registerPanel(navList, "ORDERS", "Hóa đơn & Đổi size", "nav-orders", orderPanel, orderPanel::refreshData);
-
-        if (role == Role.ADMIN || role == Role.WAREHOUSE_STAFF) {
-            PurchaseOrderPanel poPanel = new PurchaseOrderPanel(context);
-            registerPanel(navList, "PURCHASE", "Phiếu nhập", "nav-purchase", poPanel, poPanel::refreshData);
-
-            SupplierPanel supplierPanel = new SupplierPanel(context);
-            registerPanel(navList, "SUPPLIER", "Nhà cung cấp", "nav-supplier", supplierPanel, supplierPanel::refreshData);
-        }
-
-        PromotionPanel promoPanel = new PromotionPanel(context);
-        registerPanel(navList, "PROMO", "Khuyến mãi", "nav-promo", promoPanel, promoPanel::refreshData);
-
-        CustomerPanel customerPanel = new CustomerPanel(context);
-        registerPanel(navList, "CUSTOMER", "Khách hàng", "nav-customer", customerPanel, customerPanel::refreshData);
-
-        if (role == Role.ADMIN) {
-            StaffPanel staffPanel = new StaffPanel(context);
-            registerPanel(navList, "STAFF", "Nhân viên & Tài khoản", "nav-staff", staffPanel, staffPanel::refreshData);
-
-            AuditLogPanel auditPanel = new AuditLogPanel(context);
-            registerPanel(navList, "AUDIT", "Nhật ký kiểm toán", "nav-audit", auditPanel, auditPanel::refreshData);
-        }
-
+        buildDynamicNavigation();
         sidebar.add(navList, "growx, aligny top");
 
-        // Footer Controls (Change Password & Logout)
-        JPanel footerPanel = new JPanel(new MigLayout("insets 8 10 14 10, gap 4, wrap 1, fillx", "[grow, fill]"));
+        // Footer Controls
+        JPanel footerPanel = new JPanel(new MigLayout("insets 8 10 12 10, gap 2, wrap 1, fillx", "[grow, fill]"));
         footerPanel.setBackground(ThemeManager.SURFACE_BG);
         footerPanel.setBorder(BorderFactory.createMatteBorder(1, 0, 0, 0, ThemeManager.BORDER_LIGHT));
 
@@ -178,26 +143,101 @@ public class MainFrame extends JFrame {
         JButton btnLogout = sidebarFooterButton("Đăng xuất", "nav-logout", ThemeManager.TEXT_PRIMARY);
         btnLogout.addActionListener(e -> doLogout());
 
-        footerPanel.add(btnChangePw, "h 40!");
-        footerPanel.add(btnLogout, "h 40!");
+        footerPanel.add(btnChangePw, "h 38!");
+        footerPanel.add(btnLogout, "h 38!");
         sidebar.add(footerPanel, "growx, aligny bottom");
 
-        // Content Area on Soft Ice-Gray Canvas
         UiUtils.applyCanvasBackground(contentCards);
 
         add(sidebar, BorderLayout.WEST);
         add(contentCards, BorderLayout.CENTER);
     }
 
-    private void registerPanel(JPanel navList, String key, String label, String svgName, JPanel panel, Runnable refresher) {
+    private void buildDynamicNavigation() {
+        navList.removeAll();
+        contentCards.removeAll();
+        navButtons.clear();
+        refreshers.clear();
+
+        SessionContext sc = context.getSessionContext();
+
+        if (sc.hasPermission(AppModule.DASHBOARD, PermissionAction.VIEW)) {
+            DashboardPanel dashboardPanel = new DashboardPanel(context);
+            registerPanel("DASHBOARD", "Trang chủ", "nav-dashboard", dashboardPanel, dashboardPanel::refreshData);
+        }
+        if (sc.hasPermission(AppModule.POS, PermissionAction.VIEW)) {
+            PosPanel posPanel = new PosPanel(context);
+            registerPanel("POS", "Bán hàng POS", "nav-pos", posPanel, posPanel::refreshData);
+        }
+        if (sc.hasPermission(AppModule.SHIFT, PermissionAction.VIEW)) {
+            ShiftPanel shiftPanel = new ShiftPanel(context);
+            registerPanel("SHIFT", "Ca thu ngân", "nav-shift", shiftPanel, shiftPanel::refreshData);
+        }
+        if (sc.hasPermission(AppModule.CATALOG, PermissionAction.VIEW)) {
+            CatalogPanel catalogPanel = new CatalogPanel(context);
+            registerPanel("CATALOG", "Sản phẩm", "nav-catalog", catalogPanel, catalogPanel::refreshData);
+        }
+        if (sc.hasPermission(AppModule.ORDERS, PermissionAction.VIEW)) {
+            OrderHistoryPanel orderPanel = new OrderHistoryPanel(context);
+            registerPanel("ORDERS", "Hóa đơn & Đổi size", "nav-orders", orderPanel, orderPanel::refreshData);
+        }
+        if (sc.hasPermission(AppModule.PURCHASE, PermissionAction.VIEW)) {
+            PurchaseOrderPanel poPanel = new PurchaseOrderPanel(context);
+            registerPanel("PURCHASE", "Phiếu nhập", "nav-purchase", poPanel, poPanel::refreshData);
+        }
+        if (sc.hasPermission(AppModule.SUPPLIER, PermissionAction.VIEW)) {
+            SupplierPanel supplierPanel = new SupplierPanel(context);
+            registerPanel("SUPPLIER", "Nhà cung cấp", "nav-supplier", supplierPanel, supplierPanel::refreshData);
+        }
+        if (sc.hasPermission(AppModule.PROMOTION, PermissionAction.VIEW)) {
+            PromotionPanel promoPanel = new PromotionPanel(context);
+            registerPanel("PROMO", "Khuyến mãi", "nav-promo", promoPanel, promoPanel::refreshData);
+        }
+        if (sc.hasPermission(AppModule.CUSTOMER, PermissionAction.VIEW)) {
+            CustomerPanel customerPanel = new CustomerPanel(context);
+            registerPanel("CUSTOMER", "Khách hàng", "nav-customer", customerPanel, customerPanel::refreshData);
+        }
+        if (sc.hasPermission(AppModule.STAFF, PermissionAction.VIEW)) {
+            StaffPanel staffPanel = new StaffPanel(context);
+            registerPanel("STAFF", "Nhân viên & Tài khoản", "nav-staff", staffPanel, staffPanel::refreshData);
+        }
+        if (sc.hasPermission(AppModule.PERMISSION, PermissionAction.VIEW)) {
+            PermissionPanel permissionPanel = new PermissionPanel(context);
+            registerPanel("PERMISSION", "Phân quyền", "nav-audit", permissionPanel, permissionPanel::refreshData);
+        }
+        if (sc.hasPermission(AppModule.AUDIT, PermissionAction.VIEW)) {
+            AuditLogPanel auditPanel = new AuditLogPanel(context);
+            registerPanel("AUDIT", "Nhật ký kiểm toán", "act-ledger", auditPanel, auditPanel::refreshData);
+        }
+
+        navList.revalidate();
+        navList.repaint();
+        contentCards.revalidate();
+        contentCards.repaint();
+    }
+
+    private void selectInitialCard() {
+        String preferred = switch (currentUser.role()) {
+            case SALES_STAFF -> "POS";
+            case WAREHOUSE_STAFF -> "CATALOG";
+            case ADMIN -> "DASHBOARD";
+        };
+        if (navButtons.containsKey(preferred)) {
+            switchCard(preferred);
+        } else if (!navButtons.isEmpty()) {
+            switchCard(navButtons.keySet().iterator().next());
+        }
+    }
+
+    private void registerPanel(String key, String label, String svgName, JPanel panel, Runnable refresher) {
         contentCards.add(panel, key);
         refreshers.put(key, refresher);
 
         JButton btn = new JButton(label);
         btn.setHorizontalAlignment(SwingConstants.LEFT);
-        btn.setFont(new Font("Segoe UI", Font.PLAIN, 14));
+        btn.setFont(new Font("Segoe UI", Font.PLAIN, 13));
         btn.setForeground(ThemeManager.TEXT_PRIMARY);
-        btn.setIcon(UiUtils.svgIcon(svgName, 22));
+        btn.setIcon(UiUtils.svgIcon(svgName, 21));
         btn.setIconTextGap(12);
         btn.setFocusPainted(false);
         btn.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
@@ -205,15 +245,15 @@ public class MainFrame extends JFrame {
         btn.addActionListener(e -> switchCard(key));
 
         navButtons.put(key, btn);
-        navList.add(btn, "h 42!");
+        navList.add(btn, "h 38!");
     }
 
     private JButton sidebarFooterButton(String text, String svgName, Color textColor) {
         JButton btn = new JButton(text);
         btn.setHorizontalAlignment(SwingConstants.LEFT);
-        btn.setFont(new Font("Segoe UI", Font.PLAIN, 14));
+        btn.setFont(new Font("Segoe UI", Font.PLAIN, 13));
         btn.setForeground(textColor);
-        btn.setIcon(UiUtils.svgIcon(svgName, 21));
+        btn.setIcon(UiUtils.svgIcon(svgName, 20));
         btn.setIconTextGap(12);
         btn.setFocusPainted(false);
         btn.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
@@ -222,13 +262,14 @@ public class MainFrame extends JFrame {
     }
 
     private void switchCard(String key) {
+        if (!navButtons.containsKey(key)) return;
         activeCard = key;
         cardLayout.show(contentCards, key);
         for (Map.Entry<String, JButton> entry : navButtons.entrySet()) {
             boolean isActive = entry.getKey().equals(key);
             JButton btn = entry.getValue();
             btn.putClientProperty(FlatClientProperties.STYLE, isActive ? NAV_ACTIVE_STYLE : NAV_IDLE_STYLE);
-            btn.setFont(new Font("Segoe UI", isActive ? Font.BOLD : Font.PLAIN, 14));
+            btn.setFont(new Font("Segoe UI", isActive ? Font.BOLD : Font.PLAIN, 13));
             btn.setForeground(isActive ? ThemeManager.SIDEBAR_ACTIVE_FG : ThemeManager.TEXT_PRIMARY);
         }
         Runnable refresher = refreshers.get(key);
@@ -245,11 +286,26 @@ public class MainFrame extends JFrame {
                 if (r != null) r.run();
             }
         }));
+        context.getEventBus().subscribe(AppEvents.PermissionsChangedEvent.class, e -> SwingUtilities.invokeLater(() -> {
+            boolean matchesGroup = e.permissionGroupId() != null
+                    && currentUser.permissionGroupId() != null
+                    && e.permissionGroupId().equals(currentUser.permissionGroupId());
+            boolean matchesRole = e.role() != null && e.role() == currentUser.role() && currentUser.permissionGroupId() == null;
+            if (matchesGroup || matchesRole) {
+                String keep = activeCard;
+                buildDynamicNavigation();
+                if (navButtons.containsKey(keep)) {
+                    switchCard(keep);
+                } else {
+                    selectInitialCard();
+                }
+            }
+        }));
     }
 
     private void updateShiftBadge() {
-        if (currentUser.role() == Role.WAREHOUSE_STAFF) {
-            lblShiftBadge.setText("● Bộ phận Kho hàng");
+        if (!context.getSessionContext().hasPermission(AppModule.SHIFT, PermissionAction.VIEW)) {
+            lblShiftBadge.setText("● " + currentUser.employeeCode());
             lblShiftBadge.setForeground(ThemeManager.BRAND_PRIMARY);
             return;
         }
@@ -297,13 +353,5 @@ public class MainFrame extends JFrame {
         LoginFrame login = new LoginFrame(context);
         login.setVisible(true);
         dispose();
-    }
-
-    private static String defaultCardForRole(Role role) {
-        return switch (role) {
-            case SALES_STAFF -> "POS";
-            case WAREHOUSE_STAFF -> "CATALOG";
-            case ADMIN -> "DASHBOARD";
-        };
     }
 }

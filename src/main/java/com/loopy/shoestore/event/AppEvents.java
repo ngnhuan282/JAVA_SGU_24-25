@@ -1,5 +1,7 @@
 package com.loopy.shoestore.event;
 
+import com.loopy.shoestore.domain.Role;
+
 /**
  * Domain change events published through AppEventBus.
  */
@@ -24,5 +26,11 @@ public final class AppEvents {
     }
 
     public record StaffChangedEvent(String employeeCode) {
+    }
+
+    public record PermissionsChangedEvent(Role role, Long permissionGroupId) {
+        public PermissionsChangedEvent(Role role) {
+            this(role, null);
+        }
     }
 }

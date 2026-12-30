@@ -13,6 +13,7 @@ public class ProductVariantRepository {
 
     private static final String BASE_SELECT = """
             SELECT v.id, v.product_id, p.code AS product_code, p.name AS product_name,
+                   p.image_path AS product_image_path,
                    b.name AS brand_name, c.name AS category_name,
                    v.sku, v.barcode, v.color, v.size,
                    v.cost_price, v.selling_price, v.stock_quantity, v.min_stock_threshold,
@@ -41,7 +42,8 @@ public class ProductVariantRepository {
             rs.getLong("version"),
             rs.getBoolean("is_active"),
             JdbcHelper.toLocalDateTime(rs.getTimestamp("created_at")),
-            JdbcHelper.toLocalDateTime(rs.getTimestamp("updated_at"))
+            JdbcHelper.toLocalDateTime(rs.getTimestamp("updated_at")),
+            rs.getString("product_image_path")
     );
 
     private final JdbcHelper jdbc;
@@ -187,6 +189,22 @@ public class ProductVariantRepository {
 
     public int setActive(long id, boolean active) {
         return jdbc.update("UPDATE product_variants SET is_active = ?, version = version + 1 WHERE id = ?", active, id);
+    }
+
+    public boolean isReferenced(long id) {
+        long refs = jdbc.queryForLong(
+                """
+                SELECT (SELECT COUNT(*) FROM order_items WHERE variant_id = ?)
+                     + (SELECT COUNT(*) FROM purchase_order_items WHERE variant_id = ?)
+                     + (SELECT COUNT(*) FROM stock_movements WHERE variant_id = ?)
+                """,
+                id, id, id
+        );
+        return refs > 0;
+    }
+
+    public int deleteById(long id) {
+        return jdbc.update("DELETE FROM product_variants WHERE id = ?", id);
     }
 
     /**

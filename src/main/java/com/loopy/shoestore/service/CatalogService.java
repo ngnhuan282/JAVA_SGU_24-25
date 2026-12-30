@@ -7,12 +7,13 @@ import com.loopy.shoestore.common.ValidationException;
 import com.loopy.shoestore.common.ValidationUtils;
 import com.loopy.shoestore.config.SessionContext;
 import com.loopy.shoestore.db.TransactionManager;
+import com.loopy.shoestore.domain.AppModule;
 import com.loopy.shoestore.domain.Brand;
 import com.loopy.shoestore.domain.BulkVariantGenerationResult;
 import com.loopy.shoestore.domain.Category;
+import com.loopy.shoestore.domain.PermissionAction;
 import com.loopy.shoestore.domain.Product;
 import com.loopy.shoestore.domain.ProductVariant;
-import com.loopy.shoestore.domain.Role;
 import com.loopy.shoestore.domain.VariantFilter;
 import com.loopy.shoestore.event.AppEventBus;
 import com.loopy.shoestore.event.AppEvents;
@@ -70,7 +71,7 @@ public class CatalogService {
     }
 
     public Brand createBrand(String name) {
-        sessionContext.requireRole(Role.ADMIN, Role.WAREHOUSE_STAFF);
+        sessionContext.requirePermission(AppModule.CATALOG, PermissionAction.CREATE);
         String cleanName = ValidationUtils.requireNonBlank(name, "Tên thương hiệu");
         brandRepository.findByNameIgnoreCase(cleanName).ifPresent(b -> {
             throw new DuplicateResourceException("Thương hiệu '" + cleanName + "' đã tồn tại.");
@@ -86,7 +87,7 @@ public class CatalogService {
     }
 
     public Brand updateBrand(long id, String name, boolean active) {
-        sessionContext.requireRole(Role.ADMIN, Role.WAREHOUSE_STAFF);
+        sessionContext.requirePermission(AppModule.CATALOG, PermissionAction.UPDATE);
         String cleanName = ValidationUtils.requireNonBlank(name, "Tên thương hiệu");
         Brand existing = brandRepository.findById(id)
                 .orElseThrow(() -> new NotFoundException("Không tìm thấy thương hiệu ID=" + id));
@@ -118,7 +119,7 @@ public class CatalogService {
     }
 
     public Category createCategory(String name) {
-        sessionContext.requireRole(Role.ADMIN, Role.WAREHOUSE_STAFF);
+        sessionContext.requirePermission(AppModule.CATALOG, PermissionAction.CREATE);
         String cleanName = ValidationUtils.requireNonBlank(name, "Tên loại giày");
         categoryRepository.findByNameIgnoreCase(cleanName).ifPresent(c -> {
             throw new DuplicateResourceException("Loại giày '" + cleanName + "' đã tồn tại.");
@@ -134,7 +135,7 @@ public class CatalogService {
     }
 
     public Category updateCategory(long id, String name, boolean active) {
-        sessionContext.requireRole(Role.ADMIN, Role.WAREHOUSE_STAFF);
+        sessionContext.requirePermission(AppModule.CATALOG, PermissionAction.UPDATE);
         String cleanName = ValidationUtils.requireNonBlank(name, "Tên loại giày");
         Category existing = categoryRepository.findById(id)
                 .orElseThrow(() -> new NotFoundException("Không tìm thấy loại giày ID=" + id));
@@ -174,7 +175,7 @@ public class CatalogService {
 
     public Product createProduct(String code, String name, long brandId, long categoryId,
                                  String material, String style, String description, String imagePath) {
-        sessionContext.requireRole(Role.ADMIN, Role.WAREHOUSE_STAFF);
+        sessionContext.requirePermission(AppModule.CATALOG, PermissionAction.CREATE);
         String cleanName = ValidationUtils.requireNonBlank(name, "Tên sản phẩm");
 
         brandRepository.findById(brandId)
@@ -202,7 +203,7 @@ public class CatalogService {
 
     public Product updateProduct(long id, String name, long brandId, long categoryId,
                                  String material, String style, String description, String imagePath, boolean active) {
-        sessionContext.requireRole(Role.ADMIN, Role.WAREHOUSE_STAFF);
+        sessionContext.requirePermission(AppModule.CATALOG, PermissionAction.UPDATE);
         String cleanName = ValidationUtils.requireNonBlank(name, "Tên sản phẩm");
         Product existing = productRepository.findById(id)
                 .orElseThrow(() -> new NotFoundException("Không tìm thấy sản phẩm ID=" + id));
@@ -225,6 +226,31 @@ public class CatalogService {
             return productRepository.findById(id).orElseThrow();
         });
         eventBus.publish(new AppEvents.CatalogChangedEvent("PRODUCT_UPDATED:" + existing.code()));
+        return updated;
+    }
+
+    /**
+     * Updates only the product's image path (supports local uploaded files or clearing to null) with Audit Logging.
+     */
+    public Product updateProductImage(long productId, String imagePath) {
+        sessionContext.requirePermission(AppModule.CATALOG, PermissionAction.UPDATE);
+        Product existing = productRepository.findById(productId)
+                .orElseThrow(() -> new NotFoundException("Không tìm thấy sản phẩm ID=" + productId));
+        String cleanPath = trimOrNull(imagePath);
+
+        Product updated = txManager.executeInTransaction(() -> {
+            productRepository.update(
+                    productId, existing.name(), existing.brandId(), existing.categoryId(),
+                    existing.material(), existing.style(), existing.description(), cleanPath, existing.active()
+            );
+            auditService.record(
+                    "PRODUCT_IMAGE_UPDATED", "PRODUCT", existing.code(),
+                    Map.of("imagePath", existing.imagePath() != null ? existing.imagePath() : ""),
+                    Map.of("imagePath", cleanPath != null ? cleanPath : "")
+            );
+            return productRepository.findById(productId).orElseThrow();
+        });
+        eventBus.publish(new AppEvents.CatalogChangedEvent("PRODUCT_IMAGE_UPDATED:" + existing.code()));
         return updated;
     }
 
@@ -254,7 +280,7 @@ public class CatalogService {
 
     public ProductVariant createVariant(long productId, String sku, String barcode, String color, int size,
                                         BigDecimal costPrice, BigDecimal sellingPrice, int initialStock, int minStockThreshold) {
-        sessionContext.requireRole(Role.ADMIN, Role.WAREHOUSE_STAFF);
+        sessionContext.requirePermission(AppModule.CATALOG, PermissionAction.CREATE);
         Product product = productRepository.findById(productId)
                 .orElseThrow(() -> new NotFoundException("Không tìm thấy sản phẩm ID=" + productId));
 
@@ -313,7 +339,7 @@ public class CatalogService {
             BigDecimal sellingPrice,
             int minStockThreshold
     ) {
-        sessionContext.requireRole(Role.ADMIN, Role.WAREHOUSE_STAFF);
+        sessionContext.requirePermission(AppModule.CATALOG, PermissionAction.CREATE);
         Product product = productRepository.findById(productId)
                 .orElseThrow(() -> new NotFoundException("Không tìm thấy sản phẩm ID=" + productId));
 
@@ -382,7 +408,7 @@ public class CatalogService {
 
     public ProductVariant updateVariantDetails(long variantId, BigDecimal costPrice, BigDecimal sellingPrice,
                                                int minStockThreshold, boolean active) {
-        sessionContext.requireRole(Role.ADMIN, Role.WAREHOUSE_STAFF);
+        sessionContext.requirePermission(AppModule.CATALOG, PermissionAction.UPDATE);
         ValidationUtils.requireNonNegativeAmount(costPrice, "Giá vốn");
         ValidationUtils.requirePositiveAmount(sellingPrice, "Giá bán");
         if (minStockThreshold < 0) {
@@ -409,6 +435,33 @@ public class CatalogService {
 
         eventBus.publish(new AppEvents.CatalogChangedEvent("VARIANT_UPDATED:" + existing.sku()));
         return updated;
+    }
+
+    /**
+     * Permanently deletes an unreferenced SKU variant, or safely deactivates it if referenced by orders/stock ledger.
+     * @return {@code true} if hard-deleted, {@code false} if soft-deactivated.
+     */
+    public boolean deleteVariant(long variantId) {
+        sessionContext.requirePermission(AppModule.CATALOG, PermissionAction.DELETE);
+        ProductVariant existing = variantRepository.findById(variantId)
+                .orElseThrow(() -> new NotFoundException("Không tìm thấy biến thể giày ID=" + variantId));
+
+        boolean hardDeleted = txManager.executeInTransaction(() -> {
+            if (variantRepository.isReferenced(variantId)) {
+                variantRepository.setActive(variantId, false);
+                auditService.record("VARIANT_DEACTIVATED", "PRODUCT_VARIANT", existing.sku(),
+                        Map.of("active", existing.active()), Map.of("active", false));
+                return false;
+            }
+            variantRepository.deleteById(variantId);
+            auditService.record("VARIANT_DELETED", "PRODUCT_VARIANT", existing.sku(),
+                    Map.of("sku", existing.sku(), "color", existing.color(), "size", existing.size()), null);
+            return true;
+        });
+
+        eventBus.publish(new AppEvents.CatalogChangedEvent("VARIANT_DELETED:" + existing.sku()));
+        eventBus.publish(new AppEvents.InventoryChangedEvent("VARIANT_DELETED:" + existing.sku()));
+        return hardDeleted;
     }
 
     private String generateUniqueSku(Product product, String color, int size) {

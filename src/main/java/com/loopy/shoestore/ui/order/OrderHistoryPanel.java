@@ -1,12 +1,17 @@
 package com.loopy.shoestore.ui.order;
 
+import com.loopy.shoestore.common.PageResult;
 import com.loopy.shoestore.config.AppContext;
+import com.loopy.shoestore.config.SessionContext;
+import com.loopy.shoestore.domain.AppModule;
 import com.loopy.shoestore.domain.Order;
 import com.loopy.shoestore.domain.OrderItem;
 import com.loopy.shoestore.domain.OrderStatus;
+import com.loopy.shoestore.domain.PaymentMethod;
+import com.loopy.shoestore.domain.PermissionAction;
 import com.loopy.shoestore.domain.ProductVariant;
-import com.loopy.shoestore.domain.Role;
 import com.loopy.shoestore.ui.common.AsyncTask;
+import com.loopy.shoestore.ui.common.PaginationBar;
 import com.loopy.shoestore.ui.common.StyledDialog;
 import com.loopy.shoestore.ui.common.UiUtils;
 import net.miginfocom.swing.MigLayout;
@@ -33,7 +38,13 @@ public class OrderHistoryPanel extends JPanel {
     private final AppContext context;
 
     private final JTextField txtSearch = UiUtils.searchField("Tìm mã hóa đơn, khách hàng, SĐT...");
-    private final JComboBox<Object> cboStatus = new JComboBox<>(new Object[]{"Tất cả trạng thái", OrderStatus.COMPLETED, OrderStatus.CANCELLED});
+    private final JComboBox<Object> cboStatus = UiUtils.styleFilterCombo(new JComboBox<>(
+            new Object[]{"Tất cả trạng thái", OrderStatus.COMPLETED, OrderStatus.CANCELLED}
+    ));
+    private final JComboBox<Object> cboPayment = UiUtils.styleFilterCombo(new JComboBox<>(
+            new Object[]{"Tất cả thanh toán", PaymentMethod.CASH, PaymentMethod.BANK_TRANSFER, PaymentMethod.CARD}
+    ));
+    private boolean suppressFilterEvents = false;
 
     private final DefaultTableModel orderModel = new DefaultTableModel(
             new Object[]{"Mã HĐ", "Ngày lập", "Khách hàng", "Thu ngân", "Thanh toán", "Tạm tính", "Giảm giá", "Tổng tiền", "Trạng thái"}, 0
@@ -48,6 +59,7 @@ public class OrderHistoryPanel extends JPanel {
         @Override public boolean isCellEditable(int r, int c) { return false; }
     };
     private final JTable tblItems = new JTable(itemModel);
+    private final PaginationBar paginationBar = new PaginationBar(15, this::refreshData);
 
     private List<Order> displayedOrders = List.of();
     private Order selectedOrder;
@@ -60,18 +72,20 @@ public class OrderHistoryPanel extends JPanel {
     }
 
     private void initUi() {
-        Role role = context.getSessionContext().getCurrentUser().map(u -> u.role()).orElse(Role.SALES_STAFF);
+        SessionContext sc = context.getSessionContext();
+        boolean canUpdate = sc.hasPermission(AppModule.ORDERS, PermissionAction.UPDATE);
+        boolean canDelete = sc.hasPermission(AppModule.ORDERS, PermissionAction.DELETE);
 
         JPanel toolbar = UiUtils.createToolbarCard();
         JPanel leftActions = new JPanel(new MigLayout("insets 0, gap 4", "[][][][]"));
         leftActions.setOpaque(false);
 
         JButton btnExchange = UiUtils.toolbarActionButton("Đổi size", "act-exchange");
-        btnExchange.setEnabled(role == Role.ADMIN || role == Role.SALES_STAFF);
+        btnExchange.setEnabled(canUpdate);
         btnExchange.addActionListener(e -> openSizeExchangeDialog());
 
         JButton btnCancel = UiUtils.toolbarActionButton("Hủy đơn", "act-delete");
-        btnCancel.setEnabled(role == Role.ADMIN);
+        btnCancel.setEnabled(canDelete);
         btnCancel.addActionListener(e -> cancelSelectedOrder());
 
         JButton btnPdf = UiUtils.toolbarActionButton("Xuất PDF", "act-pdf");
@@ -85,19 +99,25 @@ public class OrderHistoryPanel extends JPanel {
         leftActions.add(btnPdf);
         leftActions.add(btnExcel);
 
-        JPanel rightFilters = new JPanel(new MigLayout("insets 0, gap 8, fillx", "[][grow][]"));
+        JPanel rightFilters = new JPanel(new MigLayout("insets 0, gap 8, fillx", "[][][grow][]"));
         rightFilters.setOpaque(false);
-        cboStatus.addActionListener(e -> { if (cboStatus.isPopupVisible()) refreshData(); });
-        txtSearch.addActionListener(e -> refreshData());
+        cboStatus.addActionListener(e -> { if (!suppressFilterEvents) { paginationBar.resetToFirstPage(); refreshData(); } });
+        cboPayment.addActionListener(e -> { if (!suppressFilterEvents) { paginationBar.resetToFirstPage(); refreshData(); } });
+        txtSearch.addActionListener(e -> { paginationBar.resetToFirstPage(); refreshData(); });
         JButton btnRefresh = UiUtils.refreshButton();
         btnRefresh.addActionListener(e -> {
+            suppressFilterEvents = true;
             txtSearch.setText("");
             cboStatus.setSelectedIndex(0);
+            cboPayment.setSelectedIndex(0);
+            suppressFilterEvents = false;
+            paginationBar.resetToFirstPage();
             refreshData();
         });
 
-        rightFilters.add(cboStatus, "w 155!, h 38!");
-        rightFilters.add(txtSearch, "w 200:260:, growx, h 38!");
+        rightFilters.add(cboStatus, "w 145!, h 38!");
+        rightFilters.add(cboPayment, "w 145!, h 38!");
+        rightFilters.add(txtSearch, "w 160:220:, growx, h 38!");
         rightFilters.add(btnRefresh, "h 38!");
 
         toolbar.add(leftActions);
@@ -110,24 +130,28 @@ public class OrderHistoryPanel extends JPanel {
                 loadSelectedOrderDetails();
             }
         });
-        if (role == Role.ADMIN || role == Role.SALES_STAFF) {
+        if (canUpdate) {
             UiUtils.onDoubleClick(tblItems, this::openSizeExchangeDialog);
         }
-        add(UiUtils.wrapTableInCard(tblOrders, "Danh sách Hóa đơn bán hàng"), "grow, wrap");
+        add(UiUtils.wrapTableInCard(tblOrders, "Danh sách Hóa đơn bán hàng", paginationBar), "grow, wrap");
         add(UiUtils.wrapTableInCard(tblItems, "Chi tiết sản phẩm trong hóa đơn (nhấp đúp dòng để Đổi size)"), "grow");
     }
 
     public void refreshData() {
         String kw = txtSearch.getText();
         OrderStatus st = cboStatus.getSelectedItem() instanceof OrderStatus os ? os : null;
+        PaymentMethod pm = cboPayment.getSelectedItem() instanceof PaymentMethod p ? p : null;
+        int reqPage = paginationBar.getCurrentPage();
+        int reqSize = paginationBar.getPageSize();
 
-        AsyncTask.run(this, () -> context.getOrderService().searchOrders(kw, st, null, null, null, 0, 150).items(),
-                orders -> {
-                    displayedOrders = orders;
+        AsyncTask.run(this, () -> context.getOrderService().searchOrders(kw, st, pm, null, null, reqPage, reqSize),
+                (PageResult<Order> pageRes) -> {
+                    displayedOrders = pageRes.items();
+                    paginationBar.update(pageRes.page(), pageRes.totalElements());
                     selectedOrder = null;
                     orderModel.setRowCount(0);
                     itemModel.setRowCount(0);
-                    for (Order o : orders) {
+                    for (Order o : displayedOrders) {
                         orderModel.addRow(new Object[]{
                                 o.orderCode(),
                                 UiUtils.formatDateTime(o.createdAt()),
@@ -196,9 +220,10 @@ public class OrderHistoryPanel extends JPanel {
 
             JTextField txtOld = new JTextField(oldVar.sku() + " (" + oldVar.color() + " / Size " + oldVar.size() + ")");
             txtOld.setEditable(false);
-            JComboBox<String> cboNew = new JComboBox<>(
+            JComboBox<String> cboNew = UiUtils.styleFilterCombo(new JComboBox<>(
                     siblings.stream().map(v -> v.sku() + " — " + v.color() + " / Size " + v.size() + " (Tồn: " + v.stockQuantity() + ")").toArray(String[]::new)
-            );
+            ));
+            cboNew.setPrototypeDisplayValue("ADID-SP010-GRY-42 — Xám / Size 42 (Tồn: 99)");
             JSpinner spQty = new JSpinner(new SpinnerNumberModel(1, 1, oldItem.quantity(), 1));
             JTextField txtReason = new JTextField("Khách đổi size vừa chân hơn");
 
@@ -208,7 +233,7 @@ public class OrderHistoryPanel extends JPanel {
             form.add(StyledDialog.fieldGroup("Số lượng đổi", spQty));
             form.add(StyledDialog.fieldGroup("Lý do đổi", txtReason));
 
-            if (!StyledDialog.showConfirmForm(this, "Đổi size giày — " + selectedOrder.orderCode(), form, "Xác nhận đổi", "Huỷ bỏ", 520)) {
+            if (!StyledDialog.showConfirmForm(this, "Đổi size giày — " + selectedOrder.orderCode(), form, "Xác nhận đổi", "Huỷ bỏ", 580)) {
                 return;
             }
             ProductVariant targetVar = siblings.get(cboNew.getSelectedIndex());

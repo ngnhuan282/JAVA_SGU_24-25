@@ -96,4 +96,12 @@ public class SupplierRepository {
     public int setActive(long id, boolean active) {
         return jdbc.update("UPDATE suppliers SET is_active = ? WHERE id = ?", active, id);
     }
+
+    public boolean isReferenced(long id) {
+        return jdbc.queryForLong("SELECT COUNT(*) FROM purchase_orders WHERE supplier_id = ?", id) > 0;
+    }
+
+    public int deleteById(long id) {
+        return jdbc.update("DELETE FROM suppliers WHERE id = ?", id);
+    }
 }

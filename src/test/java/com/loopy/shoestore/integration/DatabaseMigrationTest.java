@@ -47,7 +47,7 @@ class DatabaseMigrationTest {
         txManager = new TransactionManager(dbManager.getDataSource());
 
         MigrateResult result = new FlywayMigrator(dbManager.getDataSource()).migrate();
-        assertEquals("2", result.targetSchemaVersion);
+        assertEquals("4", result.targetSchemaVersion);
     }
 
     @AfterAll
@@ -58,7 +58,7 @@ class DatabaseMigrationTest {
     }
 
     @Test
-    void databaseIsHealthyAndHasAll17SchemaTables() {
+    void databaseIsHealthyAndHasAll20SchemaTables() {
         assertTrue(dbManager.isHealthy());
 
         int tableCount = txManager.withConnection(conn -> {
@@ -74,7 +74,7 @@ class DatabaseMigrationTest {
             }
         });
 
-        assertEquals(17, tableCount);
+        assertEquals(20, tableCount);
     }
 
     @Test

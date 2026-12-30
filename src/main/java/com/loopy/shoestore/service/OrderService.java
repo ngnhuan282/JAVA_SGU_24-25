@@ -8,6 +8,7 @@ import com.loopy.shoestore.common.ValidationException;
 import com.loopy.shoestore.common.ValidationUtils;
 import com.loopy.shoestore.config.SessionContext;
 import com.loopy.shoestore.db.TransactionManager;
+import com.loopy.shoestore.domain.AppModule;
 import com.loopy.shoestore.domain.AuthenticatedUser;
 import com.loopy.shoestore.domain.CashShift;
 import com.loopy.shoestore.domain.CreateOrderRequest;
@@ -19,8 +20,8 @@ import com.loopy.shoestore.domain.OrderItem;
 import com.loopy.shoestore.domain.OrderLineInput;
 import com.loopy.shoestore.domain.OrderStatus;
 import com.loopy.shoestore.domain.PaymentMethod;
+import com.loopy.shoestore.domain.PermissionAction;
 import com.loopy.shoestore.domain.ProductVariant;
-import com.loopy.shoestore.domain.Role;
 import com.loopy.shoestore.event.AppEventBus;
 import com.loopy.shoestore.event.AppEvents;
 import com.loopy.shoestore.repository.CashShiftRepository;
@@ -121,7 +122,7 @@ public class OrderService {
     }
 
     public Order createOrder(CreateOrderRequest request) {
-        AuthenticatedUser actor = sessionContext.requireRole(Role.ADMIN, Role.SALES_STAFF);
+        AuthenticatedUser actor = sessionContext.requirePermission(AppModule.POS, PermissionAction.CREATE);
         if (request == null || request.items() == null || request.items().isEmpty()) {
             throw new ValidationException("Giỏ hàng phải có ít nhất 1 sản phẩm.");
         }
@@ -299,7 +300,7 @@ public class OrderService {
     }
 
     public Order cancelOrder(long orderId, String reason) {
-        AuthenticatedUser actor = sessionContext.requireRole(Role.ADMIN);
+        AuthenticatedUser actor = sessionContext.requirePermission(AppModule.ORDERS, PermissionAction.DELETE);
         String cleanReason = ValidationUtils.requireNonBlank(reason, "Lý do hủy hóa đơn");
 
         Order cancelled = txManager.executeInTransaction(() -> {
@@ -376,7 +377,7 @@ public class OrderService {
      * Atomically restores stock on old SKU, deducts stock on new SKU, updates order_items, and logs both stock movements.
      */
     public Order exchangeShoeSize(long orderId, long oldVariantId, long newVariantId, int quantity, String reason) {
-        AuthenticatedUser actor = sessionContext.requireRole(Role.ADMIN, Role.SALES_STAFF);
+        AuthenticatedUser actor = sessionContext.requirePermission(AppModule.ORDERS, PermissionAction.UPDATE);
         if (quantity <= 0) {
             throw new ValidationException("Số lượng đổi size phải lớn hơn 0.");
         }

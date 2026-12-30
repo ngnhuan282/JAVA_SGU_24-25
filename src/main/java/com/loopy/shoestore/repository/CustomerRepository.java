@@ -103,4 +103,12 @@ public class CustomerRepository {
     public int setActive(long id, boolean active) {
         return jdbc.update("UPDATE customers SET is_active = ? WHERE id = ?", active, id);
     }
+
+    public boolean isReferenced(long id) {
+        return jdbc.queryForLong("SELECT COUNT(*) FROM orders WHERE customer_id = ?", id) > 0;
+    }
+
+    public int deleteById(long id) {
+        return jdbc.update("DELETE FROM customers WHERE id = ?", id);
+    }
 }

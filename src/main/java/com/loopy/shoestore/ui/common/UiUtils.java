@@ -2,6 +2,8 @@ package com.loopy.shoestore.ui.common;
 
 import com.formdev.flatlaf.FlatClientProperties;
 import com.formdev.flatlaf.extras.FlatSVGIcon;
+import com.github.lgooddatepicker.components.DatePicker;
+import com.github.lgooddatepicker.components.DatePickerSettings;
 import com.loopy.shoestore.ui.theme.ThemeManager;
 import net.miginfocom.swing.MigLayout;
 
@@ -38,6 +40,7 @@ import java.math.BigDecimal;
 import java.nio.file.Path;
 import java.text.DecimalFormat;
 import java.text.DecimalFormatSymbols;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.Locale;
@@ -134,10 +137,14 @@ public final class UiUtils {
      * Wraps a styled {@link JTable} inside a borderless scroll pane inside a clean white rounded card.
      */
     public static JPanel wrapTableInCard(JTable table) {
-        return wrapTableInCard(table, null);
+        return wrapTableInCard(table, null, null);
     }
 
     public static JPanel wrapTableInCard(JTable table, String sectionTitle) {
+        return wrapTableInCard(table, sectionTitle, null);
+    }
+
+    public static JPanel wrapTableInCard(JTable table, String sectionTitle, PaginationBar paginationBar) {
         styleTable(table);
         JScrollPane scroll = new JScrollPane(table);
         scroll.setBorder(BorderFactory.createEmptyBorder());
@@ -156,11 +163,14 @@ public final class UiUtils {
             lbl.setForeground(ThemeManager.BRAND_TEXT_NAVY);
             header.add(lbl, BorderLayout.WEST);
             card.add(header, BorderLayout.NORTH);
-            card.setBorder(BorderFactory.createEmptyBorder(2, 2, 6, 2));
+            card.setBorder(BorderFactory.createEmptyBorder(2, 2, 2, 2));
         } else {
-            card.setBorder(BorderFactory.createEmptyBorder(6, 6, 6, 6));
+            card.setBorder(BorderFactory.createEmptyBorder(6, 6, 2, 6));
         }
         card.add(scroll, BorderLayout.CENTER);
+        if (paginationBar != null) {
+            card.add(paginationBar, BorderLayout.SOUTH);
+        }
         return card;
     }
 
@@ -251,6 +261,37 @@ public final class UiUtils {
         return field;
     }
 
+    /**
+     * Styles a dropdown filter JComboBox with crisp rounded white appearance matching modern desktop suites.
+     */
+    public static <T> javax.swing.JComboBox<T> styleFilterCombo(javax.swing.JComboBox<T> combo) {
+        combo.setBackground(Color.WHITE);
+        combo.setForeground(ThemeManager.TEXT_PRIMARY);
+        combo.setFont(new Font("Segoe UI", Font.PLAIN, 13));
+        combo.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+        combo.setMinimumSize(new Dimension(0, 34));
+        combo.putClientProperty(FlatClientProperties.STYLE,
+                "arc: 10; background: #FFFFFF; borderColor: #CBD5E1; buttonBackground: #FFFFFF");
+        return combo;
+    }
+
+    /**
+     * Creates a compact Vietnamese-formatted (dd/MM/yyyy) DatePicker that never clips its calendar button.
+     */
+    public static DatePicker createDatePicker(LocalDate initialDate) {
+        DatePickerSettings settings = new DatePickerSettings(Locale.of("vi", "VN"));
+        settings.setFormatForDatesCommonEra("dd/MM/yyyy");
+        settings.setFormatForDatesBeforeCommonEra("dd/MM/yyyy");
+        settings.setAllowKeyboardEditing(true);
+        settings.setFontValidDate(new Font("Segoe UI", Font.PLAIN, 13));
+        DatePicker picker = new DatePicker(settings);
+        if (initialDate != null) {
+            picker.setDate(initialDate);
+        }
+        picker.getComponentDateTextField().setFont(new Font("Segoe UI", Font.PLAIN, 13));
+        return picker;
+    }
+
     public static void applySvgIcon(JButton btn, String svgName, int size) {
         if (svgName == null || svgName.isBlank()) {
             return;
@@ -312,6 +353,20 @@ public final class UiUtils {
         table.setDefaultRenderer(Object.class, cellRenderer);
         table.setDefaultRenderer(Number.class, cellRenderer);
         table.setDefaultRenderer(Integer.class, cellRenderer);
+        table.setDefaultRenderer(Icon.class, new DefaultTableCellRenderer() {
+            @Override
+            public Component getTableCellRendererComponent(JTable tbl, Object value, boolean isSelected,
+                                                           boolean hasFocus, int row, int column) {
+                JLabel lbl = (JLabel) super.getTableCellRendererComponent(tbl, "", isSelected, false, row, column);
+                lbl.setHorizontalAlignment(SwingConstants.CENTER);
+                lbl.setVerticalAlignment(SwingConstants.CENTER);
+                lbl.setIcon(value instanceof Icon ic ? ic : null);
+                lbl.setBorder(BorderFactory.createEmptyBorder(3, 6, 3, 6));
+                lbl.setBackground(isSelected ? ThemeManager.TABLE_SELECTION_BG
+                        : (row % 2 == 0 ? Color.WHITE : ThemeManager.TABLE_ROW_ALT));
+                return lbl;
+            }
+        });
     }
 
     /**

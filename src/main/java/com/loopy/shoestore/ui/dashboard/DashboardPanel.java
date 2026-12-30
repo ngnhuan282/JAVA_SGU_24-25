@@ -28,6 +28,7 @@ import javax.swing.JTable;
 import javax.swing.table.DefaultTableModel;
 import java.awt.BorderLayout;
 import java.awt.Color;
+import java.awt.Dimension;
 import java.awt.Font;
 import java.nio.file.Path;
 import java.time.LocalDate;
@@ -54,8 +55,11 @@ public class DashboardPanel extends JPanel {
     private final JLabel lblAlertSub = new JLabel(" ");
 
     private final JComboBox<String> cboMode = new JComboBox<>(new String[]{"Theo ngày", "Theo tháng trong năm"});
-    private final DatePicker dpFrom = new DatePicker();
-    private final DatePicker dpTo = new DatePicker();
+    private final JLabel lblFrom = label("Từ:");
+    private final DatePicker dpFrom = UiUtils.createDatePicker(LocalDate.now().minusDays(14));
+    private final JLabel lblTo = label("Đến:");
+    private final DatePicker dpTo = UiUtils.createDatePicker(LocalDate.now());
+    private final JLabel lblYear = label("Năm:");
     private final JComboBox<Integer> cboYear = new JComboBox<>();
     private final JPanel chartHost = new JPanel(new BorderLayout());
 
@@ -65,7 +69,7 @@ public class DashboardPanel extends JPanel {
         @Override public boolean isCellEditable(int r, int c) { return false; }
     };
     private final DefaultTableModel lowStockModel = new DefaultTableModel(
-            new Object[]{"SKU", "Mẫu giày", "Màu / Size", "Tồn kho", "Ngưỡng cảnh báo"}, 0
+            new Object[]{"SKU", "Mẫu giày", "Màu / Size", "Tồn kho", "Tối thiểu"}, 0
     ) {
         @Override public boolean isCellEditable(int r, int c) { return false; }
     };
@@ -75,26 +79,26 @@ public class DashboardPanel extends JPanel {
     public DashboardPanel(AppContext context) {
         this.context = context;
         UiUtils.applyCanvasBackground(this);
-        setLayout(new MigLayout("insets 16, gap 14, fill", "[grow]", "[][][grow 54][grow 46]"));
+        setLayout(new MigLayout("insets 12 16 12 16, gap 10, fill", "[grow, fill]", "[][][grow 50, fill][grow 50, fill]"));
         initUi();
     }
 
     private void initUi() {
         // 1. 4 Executive KPI Cards
-        JPanel kpiRow = new JPanel(new MigLayout("insets 0, gap 14, fillx", "[grow, fill][grow, fill][grow, fill][grow, fill]"));
+        JPanel kpiRow = new JPanel(new MigLayout("insets 0, gap 12, fillx", "[grow, fill][grow, fill][grow, fill][grow, fill]"));
         kpiRow.setOpaque(false);
         kpiRow.add(UiUtils.createKpiCard("DOANH THU THÁNG NÀY", lblRevValue, lblRevSub, ThemeManager.BRAND_PRIMARY, "kpi-revenue"));
         kpiRow.add(UiUtils.createKpiCard("LỢI NHUẬN GỘP THÁNG NÀY", lblProfitValue, lblProfitSub, ThemeManager.SUCCESS_GREEN, "kpi-profit"));
         kpiRow.add(UiUtils.createKpiCard("TỔNG TỒN KHO", lblStockValue, lblStockSub, new Color(109, 40, 217), "kpi-stock"));
         kpiRow.add(UiUtils.createKpiCard("SẮP HẾT HÀNG", lblAlertValue, lblAlertSub, ThemeManager.WARNING_AMBER, "kpi-alert"));
-        add(kpiRow, "growx, wrap");
+        add(kpiRow, "growx, wmin 0, wrap");
 
         // 2. Clean White Filter Card
-        dpFrom.setDate(LocalDate.now().minusDays(14));
-        dpTo.setDate(LocalDate.now());
         cboYear.addItem(LocalDate.now().getYear());
 
-        JPanel filterCard = UiUtils.createCard(new MigLayout("insets 10 16 10 16, gap 10, fillx", "[][][][][][][][grow][][][]"));
+        JPanel filterCard = UiUtils.createCard(new MigLayout("insets 8 14 8 14, gap 8, fillx, hidemode 3", "[][][][][][][][][grow][][][]"));
+        UiUtils.styleFilterCombo(cboMode);
+        UiUtils.styleFilterCombo(cboYear);
         cboMode.addActionListener(e -> toggleFilterControls());
 
         JButton btnFilter = UiUtils.primaryButton("Lọc báo cáo", "act-search");
@@ -105,25 +109,26 @@ public class DashboardPanel extends JPanel {
         btnRefresh.addActionListener(e -> refreshData());
 
         filterCard.add(label("Chế độ:"));
-        filterCard.add(cboMode, "h 36!");
-        filterCard.add(label("Từ:"));
-        filterCard.add(dpFrom, "h 36!");
-        filterCard.add(label("Đến:"));
-        filterCard.add(dpTo, "h 36!");
-        filterCard.add(cboYear, "h 36!");
+        filterCard.add(cboMode, "w 165!, h 36!");
+        filterCard.add(lblFrom);
+        filterCard.add(dpFrom, "w 146!, h 36!");
+        filterCard.add(lblTo);
+        filterCard.add(dpTo, "w 146!, h 36!");
+        filterCard.add(lblYear);
+        filterCard.add(cboYear, "w 86!, h 36!");
         filterCard.add(new JLabel(), "growx");
         filterCard.add(btnFilter, "h 36!");
         filterCard.add(btnExport, "h 36!");
         filterCard.add(btnRefresh, "h 36!");
-        add(filterCard, "growx, wrap");
+        add(filterCard, "growx, wmin 0, wrap");
 
-        // 3. White Chart Card
+        // 3. White Chart Card (bounded preferred height so bottom 2 tables always display >= 5 rows)
         JPanel chartCard = UiUtils.createCard(new BorderLayout());
         JPanel chartHeader = new JPanel(new BorderLayout());
         chartHeader.setOpaque(false);
         chartHeader.setBorder(BorderFactory.createCompoundBorder(
                 BorderFactory.createMatteBorder(0, 0, 1, 0, ThemeManager.BORDER_LIGHT),
-                BorderFactory.createEmptyBorder(11, 16, 10, 16)
+                BorderFactory.createEmptyBorder(9, 16, 8, 16)
         ));
         JLabel lblChartTitle = new JLabel("Biểu đồ Doanh thu & Lợi nhuận gộp (VNĐ)");
         lblChartTitle.setFont(new Font("Segoe UI", Font.BOLD, 13));
@@ -131,21 +136,41 @@ public class DashboardPanel extends JPanel {
         chartHeader.add(lblChartTitle, BorderLayout.WEST);
 
         chartHost.setOpaque(false);
-        chartHost.setBorder(BorderFactory.createEmptyBorder(8, 12, 10, 12));
+        chartHost.setPreferredSize(new Dimension(0, 260));
+        chartHost.setMinimumSize(new Dimension(0, 195));
+        chartHost.setBorder(BorderFactory.createEmptyBorder(6, 12, 8, 12));
         chartCard.add(chartHeader, BorderLayout.NORTH);
         chartCard.add(chartHost, BorderLayout.CENTER);
-        add(chartCard, "grow, h 235::, wrap");
+        add(chartCard, "grow, h 230:295:360, wmin 0, wrap");
 
-        // 4. Bottom Split Cards: Top Selling & Low Stock
-        JPanel bottom = new JPanel(new MigLayout("insets 0, gap 14, fill", "[56%, grow][44%, grow]", "[grow]"));
+        // 4. Bottom Split Cards: Top Selling & Low Stock (guaranteed >= 5 visible rows)
+        JPanel bottom = new JPanel(new MigLayout("insets 0, gap 12, fill", "[56%, grow, fill][44%, grow, fill]", "[grow]"));
         bottom.setOpaque(false);
 
         JTable tblTop = new JTable(topModel);
         JTable tblLow = new JTable(lowStockModel);
 
-        bottom.add(UiUtils.wrapTableInCard(tblTop, "Top 5 mẫu giày bán chạy"), "grow");
-        bottom.add(UiUtils.wrapTableInCard(tblLow, "Biến thể giày sắp hết hàng (Cần nhập thêm)"), "grow");
-        add(bottom, "grow");
+        JPanel topCard = UiUtils.wrapTableInCard(tblTop, "Top 5 mẫu giày bán chạy");
+        JPanel lowCard = UiUtils.wrapTableInCard(tblLow, "Biến thể giày sắp hết hàng (Cần nhập thêm)");
+
+        tblTop.setRowHeight(33);
+        tblTop.getColumnModel().getColumn(0).setPreferredWidth(64);
+        tblTop.getColumnModel().getColumn(1).setPreferredWidth(155);
+        tblTop.getColumnModel().getColumn(2).setPreferredWidth(92);
+        tblTop.getColumnModel().getColumn(3).setPreferredWidth(58);
+        tblTop.getColumnModel().getColumn(4).setPreferredWidth(102);
+        tblTop.getColumnModel().getColumn(5).setPreferredWidth(106);
+
+        tblLow.setRowHeight(33);
+        tblLow.getColumnModel().getColumn(0).setPreferredWidth(132);
+        tblLow.getColumnModel().getColumn(1).setPreferredWidth(140);
+        tblLow.getColumnModel().getColumn(2).setPreferredWidth(80);
+        tblLow.getColumnModel().getColumn(3).setPreferredWidth(60);
+        tblLow.getColumnModel().getColumn(4).setPreferredWidth(68);
+
+        bottom.add(topCard, "grow, wmin 0");
+        bottom.add(lowCard, "grow, wmin 0");
+        add(bottom, "grow, h 250::, wmin 0");
 
         toggleFilterControls();
     }
@@ -159,9 +184,14 @@ public class DashboardPanel extends JPanel {
 
     private void toggleFilterControls() {
         boolean daily = cboMode.getSelectedIndex() == 0;
-        dpFrom.setEnabled(daily);
-        dpTo.setEnabled(daily);
-        cboYear.setEnabled(!daily);
+        lblFrom.setVisible(daily);
+        dpFrom.setVisible(daily);
+        lblTo.setVisible(daily);
+        dpTo.setVisible(daily);
+        lblYear.setVisible(!daily);
+        cboYear.setVisible(!daily);
+        revalidate();
+        repaint();
     }
 
     public void refreshData() {
@@ -264,6 +294,8 @@ public class DashboardPanel extends JPanel {
         renderer.setMaximumBarWidth(0.12);
 
         ChartPanel cp = new ChartPanel(chart);
+        cp.setPreferredSize(new Dimension(0, 260));
+        cp.setMinimumSize(new Dimension(0, 195));
         cp.setBackground(Color.WHITE);
         chartHost.removeAll();
         chartHost.add(cp, BorderLayout.CENTER);

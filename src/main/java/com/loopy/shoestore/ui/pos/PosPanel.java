@@ -1,16 +1,21 @@
 package com.loopy.shoestore.ui.pos;
 
 import com.formdev.flatlaf.FlatClientProperties;
+import com.loopy.shoestore.common.PageResult;
 import com.loopy.shoestore.config.AppContext;
+import com.loopy.shoestore.domain.AppModule;
 import com.loopy.shoestore.domain.CreateOrderRequest;
 import com.loopy.shoestore.domain.Customer;
 import com.loopy.shoestore.domain.Order;
 import com.loopy.shoestore.domain.OrderLineInput;
 import com.loopy.shoestore.domain.PaymentMethod;
+import com.loopy.shoestore.domain.PermissionAction;
 import com.loopy.shoestore.domain.ProductVariant;
 import com.loopy.shoestore.domain.VariantFilter;
 import com.loopy.shoestore.service.PromotionService;
 import com.loopy.shoestore.ui.common.AsyncTask;
+import com.loopy.shoestore.ui.common.PaginationBar;
+import com.loopy.shoestore.ui.common.ProductImageStorage;
 import com.loopy.shoestore.ui.common.UiUtils;
 import com.loopy.shoestore.ui.theme.ThemeManager;
 import net.miginfocom.swing.MigLayout;
@@ -92,6 +97,10 @@ public class PosPanel extends JPanel {
         @Override public boolean isCellEditable(int row, int col) { return false; }
     };
     private final JTable tblCatalog = new JTable(catalogModel);
+    private final PaginationBar catalogPagination = new PaginationBar(15, this::loadCatalog, true);
+    private final JLabel lblPreviewImg = new JLabel(ProductImageStorage.loadThumbnail(null, 58, 58));
+    private final JLabel lblPreviewTitle = new JLabel("Chọn 1 mẫu giày để xem ảnh & thêm vào giỏ");
+    private final JLabel lblPreviewMeta = new JLabel("Nhấp đúp vào dòng sản phẩm hoặc nhấn F2 để quét mã vạch");
     private List<ProductVariant> displayedVariants = List.of();
 
     private final DefaultTableModel cartModel = new DefaultTableModel(
@@ -124,14 +133,14 @@ public class PosPanel extends JPanel {
     public PosPanel(AppContext context) {
         this.context = context;
         UiUtils.applyCanvasBackground(this);
-        setLayout(new MigLayout("insets 16, gap 14, fill", "[55%, grow][45%, grow]", "[grow]"));
+        setLayout(new MigLayout("insets 16, gap 12, fill", "[55%, grow, fill][45%, grow, fill]", "[grow]"));
         initUi();
         bindShortcuts();
     }
 
     private void initUi() {
         // --- LEFT WHITE CARD: Barcode + Product Catalog ---
-        JPanel leftCard = UiUtils.createCard(new MigLayout("insets 14 16 14 16, gap 10, fill", "[grow]", "[][][][grow][]"));
+        JPanel leftCard = UiUtils.createCard(new MigLayout("insets 14 16 14 16, gap 10, fill", "[grow]", "[][][][grow][][][]"));
 
         JPanel leftHeader = new JPanel(new MigLayout("insets 0, fillx", "[grow][]"));
         leftHeader.setOpaque(false);
@@ -141,6 +150,7 @@ public class PosPanel extends JPanel {
         JButton btnRefresh = UiUtils.refreshButton();
         btnRefresh.addActionListener(e -> {
             txtSearch.setText("");
+            catalogPagination.resetToFirstPage();
             loadCatalog();
         });
         leftHeader.add(lblLeftTitle, "growx");
@@ -161,10 +171,13 @@ public class PosPanel extends JPanel {
         leftCard.add(barcodeRow, "growx, wrap");
 
         // Catalog keyword filter
-        txtSearch.addActionListener(e -> loadCatalog());
+        txtSearch.addActionListener(e -> { catalogPagination.resetToFirstPage(); loadCatalog(); });
         leftCard.add(txtSearch, "growx, h 38!, wrap");
 
         UiUtils.styleTable(tblCatalog);
+        tblCatalog.getSelectionModel().addListSelectionListener(e -> {
+            if (!e.getValueIsAdjusting()) updateSelectedPreview();
+        });
         tblCatalog.addMouseListener(new MouseAdapter() {
             @Override
             public void mouseClicked(MouseEvent e) {
@@ -177,6 +190,20 @@ public class PosPanel extends JPanel {
         catalogScroll.setBorder(BorderFactory.createLineBorder(ThemeManager.BORDER_LIGHT, 1, true));
         catalogScroll.getViewport().setBackground(Color.WHITE);
         leftCard.add(catalogScroll, "grow, wrap");
+        leftCard.add(catalogPagination, "growx, wrap");
+
+        // Selected product image preview strip
+        JPanel previewStrip = new JPanel(new MigLayout("insets 8 12 8 12, gap 12 2, fillx", "[60!][grow]", "[]2[]"));
+        previewStrip.setBackground(ThemeManager.CANVAS_BG);
+        previewStrip.setBorder(BorderFactory.createLineBorder(ThemeManager.BORDER_LIGHT, 1, true));
+        lblPreviewTitle.setFont(new Font("Segoe UI", Font.BOLD, 13));
+        lblPreviewTitle.setForeground(ThemeManager.TEXT_PRIMARY);
+        lblPreviewMeta.setFont(new Font("Segoe UI", Font.PLAIN, 12));
+        lblPreviewMeta.setForeground(ThemeManager.TEXT_SECONDARY);
+        previewStrip.add(lblPreviewImg, "spany 2, aligny center");
+        previewStrip.add(lblPreviewTitle, "growx, wmin 0, wrap");
+        previewStrip.add(lblPreviewMeta, "growx, wmin 0");
+        leftCard.add(previewStrip, "growx, wmin 0, wrap");
 
         JButton btnAddSelected = UiUtils.primaryButton("Thêm sản phẩm đang chọn vào giỏ hàng", "act-add");
         btnAddSelected.addActionListener(e -> addSelectedCatalogVariant());
@@ -193,10 +220,10 @@ public class PosPanel extends JPanel {
         lblRightTitle.setForeground(ThemeManager.BRAND_TEXT_NAVY);
         btnHoldCart.addActionListener(e -> holdCurrentCart());
         btnResumeCart.addActionListener(e -> resumeHeldCart());
-        rightHeader.add(lblRightTitle, "growx");
+        rightHeader.add(lblRightTitle, "growx, wmin 0");
         rightHeader.add(btnHoldCart, "h 34!");
         rightHeader.add(btnResumeCart, "h 34!");
-        rightCard.add(rightHeader, "growx, wrap");
+        rightCard.add(rightHeader, "growx, wmin 0, wrap");
 
         // Line quantity actions
         JPanel qtyBar = new JPanel(new MigLayout("insets 0, gap 6, fillx", "[][][][grow]"));
@@ -221,8 +248,10 @@ public class PosPanel extends JPanel {
         // Customer / Voucher / Payment Form
         JPanel form = new JPanel(new MigLayout("insets 4 0 4 0, gap 8 8, fillx", "[112!][grow][]", "[]"));
         form.setOpaque(false);
+        UiUtils.styleFilterCombo(cboCustomer);
+        UiUtils.styleFilterCombo(cboPayment);
         form.add(fieldLabel("Khách hàng:"));
-        form.add(cboCustomer, "span 2, growx, h 34!, wrap");
+        form.add(cboCustomer, "span 2, growx, wmin 0, h 34!, wrap");
 
         form.add(fieldLabel("Mã Voucher:"));
         txtVoucher.putClientProperty(FlatClientProperties.PLACEHOLDER_TEXT, "VD: LOOPY50K");
@@ -281,6 +310,7 @@ public class PosPanel extends JPanel {
         JButton btnClear = UiUtils.outlineButton("Làm mới (ESC)", "act-refresh");
         btnClear.addActionListener(e -> clearCart());
         btnCheckout.setFont(new Font("Segoe UI", Font.BOLD, 14));
+        btnCheckout.setEnabled(context.getSessionContext().hasPermission(AppModule.POS, PermissionAction.CREATE));
         btnCheckout.addActionListener(e -> checkout());
         btnBar.add(btnClear, "growx, h 42!");
         btnBar.add(btnCheckout, "growx, h 42!");
@@ -288,8 +318,8 @@ public class PosPanel extends JPanel {
 
         rightCard.add(summary, "growx");
 
-        add(leftCard, "grow");
-        add(rightCard, "grow");
+        add(leftCard, "grow, wmin 0");
+        add(rightCard, "grow, wmin 0");
     }
 
     private static JLabel fieldLabel(String text) {
@@ -324,19 +354,41 @@ public class PosPanel extends JPanel {
 
     private void loadCatalog() {
         String kw = txtSearch.getText();
+        int page = catalogPagination.getCurrentPage();
+        int size = catalogPagination.getPageSize();
         AsyncTask.run(this, () -> {
             VariantFilter filter = new VariantFilter(kw, null, null, null, null, null, null, null, false, true, true);
-            return context.getCatalogService().searchVariants(filter, 0, 100).items();
-        }, variants -> {
-            displayedVariants = variants;
+            return context.getCatalogService().searchVariants(filter, page, size);
+        }, (PageResult<ProductVariant> pageRes) -> {
+            displayedVariants = pageRes.items();
+            catalogPagination.update(pageRes.page(), pageRes.totalElements());
             catalogModel.setRowCount(0);
-            for (ProductVariant v : variants) {
+            for (ProductVariant v : displayedVariants) {
                 catalogModel.addRow(new Object[]{
                         v.sku(), v.productName(), v.brandName(), v.color(), v.size(),
                         UiUtils.formatVnd(v.sellingPrice()), v.stockQuantity()
                 });
             }
+            updateSelectedPreview();
         });
+    }
+
+    private void updateSelectedPreview() {
+        int row = tblCatalog.getSelectedRow();
+        if (row < 0 || row >= displayedVariants.size()) {
+            lblPreviewImg.setIcon(ProductImageStorage.loadThumbnail(null, 58, 58));
+            lblPreviewTitle.setText("Chọn 1 mẫu giày để xem ảnh & thêm vào giỏ");
+            lblPreviewMeta.setText("Nhấp đúp vào dòng sản phẩm hoặc nhấn F2 để quét mã vạch");
+            return;
+        }
+        ProductVariant v = displayedVariants.get(row);
+        lblPreviewImg.setIcon(ProductImageStorage.loadThumbnail(v.productImagePath(), 58, 58));
+        lblPreviewTitle.setText(v.productName() + "  (" + v.brandName() + ")");
+        lblPreviewMeta.setText(
+                v.sku() + "  •  Màu " + v.color() + " / Size " + v.size()
+                        + "  •  Giá: " + UiUtils.formatVnd(v.sellingPrice())
+                        + "  •  Tồn: " + v.stockQuantity()
+        );
     }
 
     private void loadCustomers() {

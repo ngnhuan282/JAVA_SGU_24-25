@@ -6,9 +6,10 @@ import com.loopy.shoestore.common.PageResult;
 import com.loopy.shoestore.common.ValidationUtils;
 import com.loopy.shoestore.config.SessionContext;
 import com.loopy.shoestore.db.TransactionManager;
+import com.loopy.shoestore.domain.AppModule;
 import com.loopy.shoestore.domain.Customer;
 import com.loopy.shoestore.domain.CustomerTier;
-import com.loopy.shoestore.domain.Role;
+import com.loopy.shoestore.domain.PermissionAction;
 import com.loopy.shoestore.event.AppEventBus;
 import com.loopy.shoestore.event.AppEvents;
 import com.loopy.shoestore.repository.CustomerRepository;
@@ -49,7 +50,7 @@ public class CustomerService {
     }
 
     public Customer createCustomer(String code, String fullName, String phone, String address) {
-        sessionContext.requireRole(Role.ADMIN, Role.SALES_STAFF);
+        sessionContext.requirePermission(AppModule.CUSTOMER, PermissionAction.CREATE);
         String cleanName = ValidationUtils.requirePersonName(fullName, "Họ tên khách hàng");
         String cleanPhone = ValidationUtils.requirePhone(phone);
         String cleanAddress = (address == null || address.isBlank()) ? null : address.trim();
@@ -73,7 +74,7 @@ public class CustomerService {
     }
 
     public Customer updateCustomer(long id, String fullName, String phone, String address, boolean active) {
-        sessionContext.requireRole(Role.ADMIN, Role.SALES_STAFF);
+        sessionContext.requirePermission(AppModule.CUSTOMER, PermissionAction.UPDATE);
         Customer existing = customerRepository.findById(id)
                 .orElseThrow(() -> new NotFoundException("Không tìm thấy khách hàng ID=" + id));
 
@@ -98,5 +99,30 @@ public class CustomerService {
         });
         eventBus.publish(new AppEvents.CustomerChangedEvent(existing.code()));
         return updated;
+    }
+
+    /**
+     * Hard-deletes a customer without orders, or soft-deactivates if referenced by historical orders.
+     * @return {@code true} if permanently deleted, {@code false} if deactivated.
+     */
+    public boolean deleteCustomer(long id) {
+        sessionContext.requirePermission(AppModule.CUSTOMER, PermissionAction.DELETE);
+        Customer existing = customerRepository.findById(id)
+                .orElseThrow(() -> new NotFoundException("Không tìm thấy khách hàng ID=" + id));
+
+        boolean hardDeleted = txManager.executeInTransaction(() -> {
+            if (customerRepository.isReferenced(id)) {
+                customerRepository.setActive(id, false);
+                auditService.record("CUSTOMER_DEACTIVATED", "CUSTOMER", existing.code(),
+                        Map.of("active", existing.active()), Map.of("active", false));
+                return false;
+            }
+            customerRepository.deleteById(id);
+            auditService.record("CUSTOMER_DELETED", "CUSTOMER", existing.code(),
+                    Map.of("code", existing.code(), "fullName", existing.fullName()), null);
+            return true;
+        });
+        eventBus.publish(new AppEvents.CustomerChangedEvent(existing.code()));
+        return hardDeleted;
     }
 }

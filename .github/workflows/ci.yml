@@ -1,0 +1,44 @@
+name: CI Build & Test
+
+on:
+  push:
+    branches:
+      - main
+      - refactor/mvp-v2
+  pull_request:
+    branches:
+      - main
+      - refactor/mvp-v2
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-and-test:
+    name: Build, Testcontainers & Package (Java 21)
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21 (Temurin)
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: maven
+
+      - name: Ensure Maven Wrapper is executable
+        run: chmod +x mvnw
+
+      - name: Run Unit + Testcontainers Integration Tests & Build Shaded JAR
+        run: ./mvnw -B clean package -DargLine="-Djava.awt.headless=true"
+
+      - name: Upload Packaged Fat JAR Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: loopy-shoe-pos-jar
+          path: target/loopy-shoe-pos.jar
+          retention-days: 7
