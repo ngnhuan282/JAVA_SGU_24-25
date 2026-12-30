@@ -34,8 +34,8 @@ public class LoginFrame extends JFrame {
         this.context = context;
         setTitle("Đăng nhập — " + context.getConfig().getAppName());
         setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
-        setSize(860, 500);
-        setMinimumSize(new Dimension(760, 460));
+        setSize(940, 540);
+        setMinimumSize(new Dimension(860, 500));
         setLocationRelativeTo(null);
         initUi();
     }
@@ -46,11 +46,11 @@ public class LoginFrame extends JFrame {
 
         // Left clean soft-blue showcase panel
         JPanel brandPanel = new JPanel(new MigLayout(
-                "insets 36 32 28 32, wrap 1, align center center", "[center]", "push[]16[]8[]22[]push[]"));
+                "insets 32 24 24 24, wrap 1, align center center", "[grow, center]", "push[]14[]6[]20[]push[]"));
         brandPanel.setBackground(ThemeManager.CANVAS_BG);
         brandPanel.setBorder(BorderFactory.createMatteBorder(0, 0, 0, 1, ThemeManager.BORDER_LIGHT));
 
-        JLabel logoLbl = new JLabel(UiUtils.svgIcon("brand-shoe", 92));
+        JLabel logoLbl = new JLabel(UiUtils.svgIcon("brand-shoe", 88));
         brandPanel.add(logoLbl);
 
         JLabel lblShop = new JLabel("LOOPY SHOE STORE");
@@ -59,18 +59,19 @@ public class LoginFrame extends JFrame {
         brandPanel.add(lblShop);
 
         JLabel lblSub = new JLabel(
-                "<html><center>Hệ thống quản lý bán giày POS &amp; Kho hàng nội bộ</center></html>",
+                "<html><div style='text-align:center'>Hệ thống quản lý bán giày POS<br>&amp; Kho hàng nội bộ</div></html>",
                 SwingConstants.CENTER
         );
+        lblSub.setBorder(BorderFactory.createEmptyBorder(0, 6, 0, 6));
         lblSub.setFont(new Font("Segoe UI", Font.PLAIN, 13));
         lblSub.setForeground(ThemeManager.TEXT_SECONDARY);
         brandPanel.add(lblSub);
 
-        JPanel featuresCard = UiUtils.createCard(new MigLayout("insets 14 18 14 18, wrap 1, gap 8", "[left]"));
+        JPanel featuresCard = UiUtils.createCard(new MigLayout("insets 14 16 14 16, wrap 1, gap 9", "[left]"));
         featuresCard.add(featureBadge("Bán hàng POS nhanh • VietQR • In tem mã vạch", "act-check"));
         featuresCard.add(featureBadge("Quản lý biến thể Size × Màu & Thẻ kho ACID", "nav-catalog"));
-        featuresCard.add(featureBadge("Báo cáo doanh thu, Ca thu ngân & Kiểm toán", "nav-audit"));
-        brandPanel.add(featuresCard, "w 290::");
+        featuresCard.add(featureBadge("Báo cáo doanh thu, Ca thu ngân & Phân quyền", "nav-audit"));
+        brandPanel.add(featuresCard, "growx");
 
         JLabel lblVersion = new JLabel("v" + context.getConfig().getAppVersion() + "  •  Database Schema v" + context.getSchemaVersion());
         lblVersion.setFont(new Font("Segoe UI", Font.PLAIN, 11));
@@ -115,16 +116,16 @@ public class LoginFrame extends JFrame {
         btnLogin.addActionListener(e -> doLogin());
         formPanel.add(btnLogin, "h 44!");
 
-        JPanel demoBox = new JPanel(new MigLayout("insets 10 14 10 14, fillx"));
+        JPanel demoBox = new JPanel(new MigLayout("insets 10 14 10 14, fillx", "[grow, fill]"));
         demoBox.setBackground(ThemeManager.CANVAS_BG);
         demoBox.setBorder(BorderFactory.createLineBorder(ThemeManager.BORDER_LIGHT, 1, true));
         JLabel lblDemo = new JLabel(
-                "<html><span style='color:#475569'>Tài khoản demo:</span> "
+                "<html><span style='color:#475569'>Tài khoản demo:</span><br>"
                         + "<b>admin</b> / admin123 &nbsp;•&nbsp; <b>sales</b> / sales123 &nbsp;•&nbsp; <b>warehouse</b> / warehouse123</html>"
         );
         lblDemo.setFont(new Font("Segoe UI", Font.PLAIN, 12));
-        demoBox.add(lblDemo, "growx");
-        formPanel.add(demoBox);
+        demoBox.add(lblDemo, "growx, wmin 0");
+        formPanel.add(demoBox, "growx");
 
         getRootPane().setDefaultButton(btnLogin);
 
@@ -138,6 +139,7 @@ public class LoginFrame extends JFrame {
         lbl.setIconTextGap(9);
         lbl.setFont(new Font("Segoe UI", Font.PLAIN, 12));
         lbl.setForeground(ThemeManager.TEXT_SECONDARY);
+        lbl.setBorder(BorderFactory.createEmptyBorder(0, 0, 0, 10));
         return lbl;
     }
 
